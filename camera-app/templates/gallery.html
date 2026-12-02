@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gallery - Pi Camera</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body>
+<header><h1>Gallery ({{ photos|length }})</h1><nav><a href="/">Live</a><a href="/gallery">Gallery</a></nav></header>
+<main>
+  {% if not photos %}<p>No photos yet.</p>{% endif %}
+  <div class="grid">
+  {% for p in photos %}
+    <div class="card">
+      <a href="/photos/{{ p }}" target="_blank"><img src="/thumbs/{{ p }}" loading="lazy" alt="{{ p }}"></a>
+      <small>{{ p }}</small>
+      <form method="post" action="/delete/{{ p }}" onsubmit="return confirm('Delete {{ p }}?')">
+        <button class="danger">Delete</button>
+      </form>
+    </div>
+  {% endfor %}
+  </div>
+</main>
+</body></html>

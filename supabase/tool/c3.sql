@@ -1,0 +1,1 @@
+delete from table_events where table_id in ('test_t','test_zone'); delete from live_tables where table_id='test_zone'; select 'cleaned' s;

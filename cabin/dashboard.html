@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cabin Monitor</title>
+<style>
+:root{--bg:#0f1216;--panel:#171b21;--panel2:#1e242c;--line:#2a313b;--text:#e8ecf1;--muted:#8a94a3;--accent:#4fd1a5;--warn:#ff7a7a;--amber:#ffc65c;--blue:#6cb6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+header h1{font-size:17px;margin:0;margin-right:auto}
+.pill{background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--muted)}
+.pill b{color:var(--text)}.pill.hot b{color:var(--warn)}.pill.warm b{color:var(--amber)}
+main{max-width:1400px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr)}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+section h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;display:flex;justify-content:space-between}
+.full{grid-column:1/-1}
+#v{width:100%;border-radius:8px;display:block;background:#000;aspect-ratio:4/3}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.stat{background:var(--panel2);border-radius:10px;padding:10px;text-align:center}.stat span{display:block;font-size:26px;font-weight:700}
+.stat small{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{display:flex;gap:12px;background:var(--panel2);border-radius:10px;padding:10px;border-left:4px solid var(--c)}
+.card img{width:96px;height:124px;object-fit:cover;border-radius:6px;background:#000;flex:none}
+.card .id{font-size:11px;color:var(--c);font-weight:700;letter-spacing:.06em}
+.card .doing{font-size:16px;font-weight:700;margin:2px 0 6px}
+.kv{font-size:12.5px;color:#c4cbd5;line-height:1.7}.kv i{color:var(--muted);font-style:normal;display:inline-block;min-width:66px}
+.chip{display:inline-block;border-radius:6px;padding:1px 7px;margin:1px 3px 1px 0;font-size:12px;background:#24303a}
+.chip.ok{background:#173d30;color:#7ff0c4}.chip.bad{background:#47222a;color:#ffb3b3}.chip.na{color:var(--muted)}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;border:1px solid #0006}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.05em}td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;margin-top:3px}.bar div{height:100%;background:var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
+.metric small{color:var(--muted);font-size:11px}.metric b{font-size:18px;display:block}
+.muted{color:var(--muted);font-size:12px}.empty{color:var(--muted);text-align:center;padding:18px}
+form .row{display:grid;grid-template-columns:1fr 90px;gap:8px;align-items:center;margin:4px 0}
+form label{font-size:12.5px;color:#c4cbd5}form input{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 6px;width:100%}
+form h3{font-size:12px;color:var(--accent);margin:12px 0 4px;text-transform:uppercase;letter-spacing:.06em}
+button{background:var(--accent);color:#06281d;border:0;border-radius:8px;padding:7px 14px;font-weight:700;cursor:pointer;margin-top:10px}
+#saveMsg{font-size:12px;color:var(--muted);margin-left:8px}
+
+.tstate{display:inline-block;font-weight:800;font-size:18px;letter-spacing:.02em;padding:8px 14px;border-radius:10px;background:var(--panel2);border-left:6px solid var(--sc)}
+.tgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(260px,1fr);gap:14px}@media(max-width:900px){.tgrid{grid-template-columns:1fr}}
+.zwrap{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:8px;overflow:hidden;cursor:crosshair}
+.zwrap img,.zwrap canvas{position:absolute;inset:0;width:100%;height:100%}
+.tbtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);margin-right:6px}
+.tbtn.pri{background:var(--accent);color:#06281d;border:0}
+</style></head><body>
+<header><h1>Cabin Monitor</h1>
+<span class="pill">FPS <b id="hFps">-</b></span><span class="pill" id="hTempP">Temp <b id="hTemp">-</b></span>
+<span class="pill">CPU <b id="hCpu">-</b></span><span class="pill">RAM <b id="hRam">-</b></span><span class="pill">Mode <b id="hMode">-</b></span>
+</header>
+<main>
+<section><h2>Camera <span id="camErr" style="color:var(--warn)"></span></h2>
+<img id="v" src="/video" alt="live camera" onerror="setTimeout(()=>{this.src='/video?'+Date.now()},2000)">
+<div class="stats"><div class="stat"><small>In cabin</small><span id="n">-</span></div>
+<div class="stat"><small>Peak today</small><span id="pk">-</span></div><div class="stat"><small>Visitors today</small><span id="u">-</span></div></div>
+</section>
+
+<section><h2>Objects <span class="muted" id="objNote"></span></h2>
+<table><thead><tr><th>Object</th><th style="text-align:right">In view now</th><th style="text-align:right">Unique today</th></tr></thead><tbody id="objT"></tbody></table>
+<div id="zonesBox"></div>
+<p class="muted">“In view now” = boxes in the latest object pass. “Unique today” = separate tracked objects confirmed in ≥3 passes; a track lost behind a person can come back with a new ID, so treat it as an upper estimate.</p>
+</section>
+
+<section class="full"><h2>People, activity, PPE &amp; clothing <span class="muted" id="pplNote"></span></h2><div class="cards" id="cards"></div>
+<p class="muted">* Gender is an appearance-based estimate from the face only (model trained on Adience); it can be wrong and is shown only when the face is clearly visible.</p></section>
+
+<section><h2>System performance</h2>
+<div class="grid2">
+<div class="metric"><small>CPU (all cores)</small><b id="sCpu">-</b><div class="bar"><div id="bCpu"></div></div></div>
+<div class="metric"><small>RAM used / total</small><b id="sRam">-</b><div class="bar"><div id="bRam"></div></div></div>
+<div class="metric"><small>Temperature</small><b id="sTemp">-</b><div class="bar"><div id="bTemp"></div></div></div>
+<div class="metric"><small>App memory · throttled flag</small><b id="sApp">-</b></div></div>
+<h2 style="margin-top:14px">Model inference time (ms, smoothed)</h2><table id="tT"></table>
+<p class="muted" id="mods"></p><p class="muted" id="mgr"></p>
+</section>
+
+<section><h2>Settings</h2><form id="setF"></form></section>
+<section class="full" id="tableSec"><h2>Smart table monitoring <span class="muted" id="tNote"></span></h2>
+<div class="tgrid"><div>
+ <div id="tCards"><div class="empty">No table zone yet: draw one on the picture (right) and press Save.</div></div>
+ <h2 style="margin-top:14px">State changes</h2>
+ <table><thead><tr><th>Time</th><th>Table</th><th>Change</th><th>Was</th><th>Details</th></tr></thead><tbody id="tHist"><tr><td colspan=5 class=empty>No changes yet</td></tr></tbody></table>
+</div><div>
+ <div class="zwrap" id="zWrap"><img id="zImg" alt="camera picture for drawing the table zone"><canvas id="zCan"></canvas></div>
+ <div class="muted" style="margin-top:6px">Click the table corners (3 or more). The outer line is the area where a person counts as "at the table".</div>
+ <div class="row" style="display:flex;gap:6px;align-items:center;margin-top:6px">
+  <label class="muted" for="zId">Table</label><input id="zId" value="table_1" style="width:110px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 6px">
+  <input id="zName" value="Table 1" style="width:120px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 6px" aria-label="Table name"></div>
+ <button class="tbtn pri" id="zSave">Save zone</button><button class="tbtn" id="zUndo">Undo point</button><button class="tbtn" id="zClear">Clear</button><button class="tbtn" id="zRef" title="Take this picture as the empty-table reference">Table is empty now</button><button class="tbtn" id="zDel">Delete table</button>
+ <span id="zMsg" class="muted"></span>
+</div></div></section>
+</main>
+<script>
+const C=['#ff8000','#00c8ff','#c800ff','#00dc78','#ff3c3c','#3c3cff','#dcdc00'];
+const bgr=c=>c.replace(/#(..)(..)(..)/,'#$3$2$1');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SW={black:'#111',white:'#eee',grey:'#888',red:'#d33',pink:'#f8a',orange:'#f80',brown:'#853',yellow:'#ee3',green:'#3b5',blue:'#36d',purple:'#83c'};
+const sw=n=>{const k=n.replace('dark ','');return `<span class=swatch style="background:${SW[k]||'#555'};${n.startsWith('dark')?'filter:brightness(.55)':''}"></span>`};
+const att=a=>({'looking ahead':'Looking ahead','looking away':'Looking away','looking down':'Looking down','face not visible':'Face not visible'}[a]||'—');
+function cloth(c){if(!c||(!c.upper&&!c.lower))return '<span class="chip na">not checked yet / not visible</span>';
+ return ['upper','lower'].filter(k=>c[k]).map(k=>{const g=c[k];const cols=(g.colours.list||[]).map(x=>sw(x.name)+esc(x.name)+' '+Math.round(x.share*100)+'%').join(' + ')||'?';
+ return `<div><span class=chip>${k==='upper'?'Top':'Bottom'}</span>${esc(g.type)}${g.sleeves?' · '+esc(g.sleeves):''} <span class=muted>(${Math.round(g.conf*100)}%)</span><br>${cols} <span class=muted>colour reliability ${Math.round((g.colours.reliability||0)*100)}%</span></div>`}).join('')}
+function gen(g){if(!g)return '';
+ const v=g.label==='unknown'?`<span class="chip na">unknown · face not clearly seen yet (${g.checks}/3 checks)</span>`
+  :g.label==='unsure'?`<span class="chip na">unsure · checks disagree</span>`
+  :`<span class=chip>${esc(g.label)}</span> <span class=muted>${Math.round(g.conf*100)}% · ${g.checks} checks</span>`;
+ return `<div><i>Gender*</i>${v}</div>`}
+function ppe(list,age){if(age===null)return '<span class="chip na">not checked yet</span>';
+ if(!list.length)return '<span class="chip na">no PPE seen</span>';
+ return list.map(x=>x.state==='seen'?`<span class="chip ok">✓ ${esc(x.item)} ${x.conf.toFixed(2)}</span>`:
+  `<span class="chip ${x.state==='missing'?'bad':'na'}">${x.state==='missing'?'✗ No ':''}${esc(x.item)}${x.state!=='missing'?': '+esc(x.state):''}</span>`).join('')}
+let settingsBuilt=false;
+async function poll(){try{const s=await (await fetch('/api/cabin')).json();
+ n.textContent=s.in_cabin;pk.textContent=s.peak_today;u.textContent=s.visitors_today;camErr.textContent=s.camera_error||'';
+ const y=s.system||{},m=s.manager||{};
+ hFps.textContent=s.fps;hTemp.textContent=(y.temp??m.temp)+'°C';hCpu.textContent=Math.round(y.cpu??0)+'%';
+ hRam.textContent=y.ram_used_mb?Math.round(y.ram_used_mb/y.ram_total_mb*100)+'%':'-';hMode.textContent=m.mode+(m.heat&&m.heat!=='ok'?' · '+m.heat:'');
+ hTempP.className='pill '+(m.heat||'');
+ sCpu.textContent=Math.round(y.cpu??0)+'%';bCpu.style.width=(y.cpu??0)+'%';
+ sRam.textContent=(y.ram_used_mb??'-')+' / '+(y.ram_total_mb??'-')+' MB';bRam.style.width=(y.ram_used_mb/y.ram_total_mb*100||0)+'%';
+ sTemp.textContent=(y.temp??'-')+' °C';bTemp.style.width=Math.min(100,((y.temp||0)-30)/(90-30)*100)+'%';
+ bTemp.style.background=y.temp>=85?'var(--warn)':y.temp>=80?'var(--amber)':'var(--accent)';
+ sApp.textContent=(y.app_rss_mb??'-')+' MB · '+(y.throttled??'?');
+ tT.innerHTML=Object.entries(y.timings_ms||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td class=n>${v}</td><td style="width:45%"><div class=bar><div style="width:${Math.min(100,v/10)}%"></div></div></td></tr>`).join('');
+ mods.textContent='Modules: '+Object.entries(s.modules).map(([k,v])=>k+(v?' ✓':' ✗')).join(' · ');
+ mgr.textContent='Model manager: last turn person #'+(m.person??'-')+' ran ['+(m.ran||[]).join(', ')+']'+(m.skipped&&Object.keys(m.skipped).length?' · skipped: '+Object.entries(m.skipped).map(([k,v])=>k+' = '+v).join('; '):'');
+ const o=s.objects||{},labels=[...new Set([...Object.keys(o.current||{}),...Object.keys(o.unique_today||{})])];
+ objT.innerHTML=labels.length?labels.sort((a,b)=>(o.current[b]||0)-(o.current[a]||0)).map(l=>`<tr><td>${esc(l)}</td><td class=n>${o.current[l]||0}</td><td class=n>${o.unique_today[l]??'–'}</td></tr>`).join(''):'<tr><td colspan=3 class=empty>No objects detected yet</td></tr>';
+ objNote.textContent=(o.list||[]).length+' boxes';
+ zonesBox.innerHTML=Object.keys(o.zones||{}).length?'<h2 style="margin-top:12px">Per zone</h2>'+Object.entries(o.zones).map(([z,c])=>`<div><b>${esc(z)}</b>: ${Object.entries(c).map(([k,v])=>esc(k)+' '+v).join(', ')}</div>`).join(''):'';
+ const t=Date.now();pplNote.textContent=s.people.length+' tracked';
+ const keep=new Set();
+ for(const p of s.people){keep.add('c'+p.id);let el=document.getElementById('c'+p.id);
+  if(!el){el=document.createElement('div');el.id='c'+p.id;el.className='card';el.style.setProperty('--c',bgr(C[p.id%C.length]));
+   el.innerHTML=`<img alt="" src="/person/${p.id}.jpg?${t}"><div style="min-width:0" class=info></div>`;el.dataset.ph=t;cards.appendChild(el)}
+  const html=`<div class=id>${p.person_no?'PERSON '+p.person_no:'PERSON #'+p.id+' <span class=muted>(identifying…)</span>'}${p.seen_ago>1.5?' <span class=muted>· not seen '+Math.round(p.seen_ago)+'s</span>':''}</div><div class=doing>${esc(p.doing)}</div><div class=kv>
+ <div><i>Time</i>${p.minutes} min in cabin</div>${gen(p.gender_estimate)}
+ <div><i>Attention</i>${att(p.attention)}${p.talking?' · talking':''}${p.drowsy?' · <b style="color:var(--warn)">DROWSY</b>':''}</div>
+ ${p.gesture?`<div><i>Gesture</i>${esc(p.gesture)}</div>`:''}
+ ${p.action?`<div><i>AI activity</i>${esc(p.action)} ${p.action_conf}%</div>`:''}
+ <div><i>PPE</i>${ppe(p.ppe,p.ppe_checked_s)}</div>
+ <div><i>Clothing</i>${cloth(p.clothing)}</div></div>`;
+  const info=el.querySelector('.info');if(info.innerHTML!==html)info.innerHTML=html;
+  if(t-el.dataset.ph>4000&&p.seen_ago<1.5){el.dataset.ph=t;const im=new Image();im.onload=()=>{el.querySelector('img').src=im.src};im.src=`/person/${p.id}.jpg?${t}`}}
+ [...cards.children].forEach(c=>{if(!keep.has(c.id))c.remove()});
+ let em=document.getElementById('emptyP');if(!s.people.length&&!em){em=document.createElement('div');em.id='emptyP';em.className='empty';em.textContent='Nobody in the cabin right now';cards.appendChild(em)}
+ if(s.people.length&&em)em.remove();
+}catch(e){}}
+async function buildSettings(){const s=await (await fetch('/api/settings')).json();
+ const names={gender:'Gender estimate',scheduler:'Scheduler',models:'Person detection',objects:'Object detection & counting',ppe:'PPE',clothing:'Clothing'};
+ setF.innerHTML=Object.entries(s).map(([sec,v])=>`<h3>${names[sec]||sec}</h3>`+Object.entries(v).map(([k,x])=>
+  `<div class=row><label for="${sec}.${k}">${k.replace(/_/g,' ')}</label><input id="${sec}.${k}" data-s="${sec}" data-k="${k}" value="${x??''}"></div>`).join('')).join('')
+  +'<button type=submit>Save</button><span id=saveMsg></span>';}
+setF.addEventListener('submit',async e=>{e.preventDefault();const body={};
+ setF.querySelectorAll('input').forEach(i=>{if(i.value!=='')(body[i.dataset.s]??={})[i.dataset.k]=i.value});
+ const r=await (await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+ await buildSettings();saveMsg.textContent=r.errors.length?r.errors.join('; '):'Saved ✓ (applies now, kept after restart)';});
+buildSettings();poll();setInterval(poll,1500);
+
+const TCOL={EMPTY_TABLE:'#9aa4b2',FOOD_PRESENT_NO_PERSON:'#ffa53c',PERSON_PRESENT_NO_FOOD:'#6cb6ff',PERSON_AND_FOOD_PRESENT:'#4fd1a5',TABLE_OCCUPIED_NO_FOOD:'#c86cff',SCENE_UNCERTAIN:'#ff7a7a'};
+const SHORT={EMPTY_TABLE:'EMPTY TABLE',FOOD_PRESENT_NO_PERSON:'FOOD PRESENT',PERSON_PRESENT_NO_FOOD:'PERSON PRESENT',PERSON_AND_FOOD_PRESENT:'PERSON AND FOOD PRESENT',TABLE_OCCUPIED_NO_FOOD:'ITEMS ON TABLE — NO FOOD',SCENE_UNCERTAIN:'SCENE UNCERTAIN'};
+const dur=s=>s<60?s+'s':s<3600?Math.floor(s/60)+'m '+s%60+'s':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
+let zPts=[],tData=null;
+function zDraw(){const c=zCan,img=zImg;c.width=c.clientWidth;c.height=c.clientHeight;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+ const W=c.width,H=c.height;
+ for(const t of (tData&&tData.tables)||[]){const col=TCOL[t.state];
+  for(const [poly,dash,w] of [[t.interaction_zone,[6,5],1],[t.zone,[],2]]){g.setLineDash(dash);g.lineWidth=w;g.strokeStyle=col;g.beginPath();poly.forEach(([x,y],i)=>i?g.lineTo(x*W,y*H):g.moveTo(x*W,y*H));g.closePath();g.stroke()}
+  g.setLineDash([]);g.font='12px system-ui';
+  for(const d of t.detections||[]){const sx=W/img.naturalWidth||1,sy=H/img.naturalHeight||1;const [x1,y1,x2,y2]=d.box;
+   g.strokeStyle=d.kind==='food'?'#ffa53c':d.kind==='food_related'?'#ffd36c':'#c86cff';g.strokeRect(x1*sx,y1*sy,(x2-x1)*sx,(y2-y1)*sy);
+   g.fillStyle=g.strokeStyle;g.fillText(d.label+' '+d.conf.toFixed(2),x1*sx+2,Math.max(11,y1*sy-3))}}
+ g.strokeStyle='#ffe14d';g.fillStyle='#ffe14d';g.lineWidth=2;g.beginPath();zPts.forEach(([x,y],i)=>i?g.lineTo(x*W,y*H):g.moveTo(x*W,y*H));if(zPts.length>2)g.closePath();g.stroke();
+ zPts.forEach(([x,y])=>{g.beginPath();g.arc(x*W,y*H,4,0,7);g.fill()})}
+zCan.addEventListener('click',e=>{const r=zCan.getBoundingClientRect();zPts.push([+((e.clientX-r.left)/r.width).toFixed(4),+((e.clientY-r.top)/r.height).toFixed(4)]);zDraw()});
+zUndo.onclick=()=>{zPts.pop();zDraw()};zClear.onclick=()=>{zPts=[];zDraw()};
+async function tPost(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();zMsg.textContent=j.error||'saved';if(!j.error){tData=j;tRender()}}
+zSave.onclick=()=>{if(zPts.length<3){zMsg.textContent='click at least 3 corners first';return}tPost('/api/tables/zone',{id:zId.value.trim()||'table_1',name:zName.value.trim(),zone:zPts}).then(()=>{zPts=[];zDraw()})};
+zDel.onclick=()=>{if(confirm('Delete table '+zId.value+'?'))tPost('/api/tables/zone',{id:zId.value.trim(),delete:true})};
+zRef.onclick=()=>tPost('/api/tables/reference',{id:zId.value.trim()});
+function tRender(){const d=tData;if(!d)return;
+ tNote.textContent=d.enabled?((d.table_crop_ms!=null?'table scan '+Math.round(d.table_crop_ms)+' ms · ':'')+'needs '+d.rules.confirm_s+'s of evidence to switch'):'off';
+ tCards.innerHTML=d.tables.length?d.tables.map(t=>`<div style="margin-bottom:14px">
+  <div class=muted>${esc(t.name||t.table_id)}</div>
+  <div class=tstate style="--sc:${TCOL[t.state]}">${SHORT[t.state]}</div>
+  <span class=muted style="margin-left:8px">for ${dur(t.state_duration_s||0)} · since ${esc((t.state_since||'').slice(11))}${t.pending_state?' · changing to '+SHORT[t.pending_state]+'…':''}</span>
+  <div class=kv style="margin-top:8px">
+   <div><i>Confidence</i>${Math.round((t.confidence||0)*100)}% <span class=muted>(visibility ${Math.round((t.visibility||0)*100)}%)</span>${(t.visibility_issues||[]).map(x=>' <span class="chip bad">'+esc(x)+'</span>').join('')}</div>
+   <div><i>People</i>${t.person_count} at the table${(t.people_near||[]).length?' · '+t.people_near.map(p=>'#'+p.id+' '+esc(p.relation.replace('_',' '))).join(', '):''}</div>
+   <div><i>Food</i>${t.food_items.length?t.food_items.map(x=>'<span class="chip ok">'+esc(x)+'</span>').join(''):'<span class="chip na">none</span>'}</div>
+   <div><i>Dishes</i>${t.food_related.length?t.food_related.map(x=>'<span class=chip>'+esc(x)+'</span>').join(''):'<span class="chip na">none</span>'}</div>
+   <div><i>Other</i>${t.other_objects.length?t.other_objects.map(x=>'<span class=chip>'+esc(x)+'</span>').join(''):'<span class="chip na">none</span>'}</div>
+   <div><i>Reference</i>${t.has_reference?'empty-table picture saved':'<span class=muted>none yet - press "Table is empty now" when it is</span>'}</div>
+  </div>
+  ${(t.seated||[]).length?`<h2 style="margin-top:10px">Seated at this table today · ${t.unique_people_today} ${t.unique_people_today===1?'person':'people'}</h2>
+  <table><thead><tr><th>Person</th><th>Now</th><th>Meal</th><th style="text-align:right">Visits</th><th style="text-align:right">Total seated</th><th>Sat → left</th></tr></thead><tbody>
+  ${t.seated.map(r=>`<tr><td><b>${esc(r.person)}</b></td><td>${r.seated_now?'<span class="chip ok">seated '+dur(r.current_s)+'</span>':'<span class="chip na">left</span>'}</td>
+   <td>${!r.meal?'<span class="chip na">not eaten</span>':r.meal.status==='finished'?`<span class=chip>finished ${esc(r.meal.finished.slice(0,5))}</span> <span class=muted>${esc(r.meal.started.slice(0,5))}–${esc(r.meal.finished.slice(0,5))} · ${Math.round(r.meal.duration_s/60)} min · ${r.meal.bites} bites</span>`
+     :`<span class="chip ok">${r.eating_now?'eating':'paused'} · since ${esc(r.meal.started.slice(0,5))}</span> <span class=muted>${r.meal.bites} bites${r.eating_now?'':' · done in '+dur(r.meal.finishes_in_s)+' if no more bites'}</span>`}${r.meals_today>1?' <span class=muted>(meal '+r.meals_today+')</span>':''}</td>
+   <td class=n>${r.visits}</td><td class=n>${dur(r.total_s)}</td><td class=muted>${r.sessions.map(([a,b])=>esc(a.slice(0,5))+'–'+(b?esc(b.slice(0,5)):'now')).join(', ')}</td></tr>`).join('')}
+  </tbody></table>`:''}
+  </div>`).join(''):'<div class=empty>No table zone yet: draw one on the picture and press Save.</div>';
+ tHist.innerHTML=d.history.length?d.history.slice(0,20).map(e=>`<tr><td>${esc(e.time.slice(11))}</td><td>${esc(e.table_id)}</td><td><b style="color:${TCOL[e.to]}">${SHORT[e.to]}</b></td><td class=muted>${SHORT[e.from]} · ${dur(e.prev_duration_s)}</td><td>${esc(e.notes.join(', '))}${e.food_items.length?' · '+esc(e.food_items.join(', ')):''}</td></tr>`).join(''):'<tr><td colspan=5 class=empty>No changes yet</td></tr>';
+ zDraw()}
+async function tPoll(){try{tData=await (await fetch('/api/tables')).json();tRender()}catch(e){}}
+function zRefresh(){const im=new Image();im.onload=()=>{zImg.src=im.src;zDraw()};im.src='/frame.jpg?'+Date.now()}
+tPoll();setInterval(tPoll,1500);zRefresh();setInterval(zRefresh,3000);window.addEventListener('resize',zDraw);
+</script></body></html>

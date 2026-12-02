@@ -1,0 +1,13 @@
+[Unit]
+Description=Cloudflare quick tunnel for camera live view
+After=network-online.target camera-app.service
+Wants=network-online.target
+
+[Service]
+User=work24
+ExecStart=/home/work24/RASPI2/camera-app/start-tunnel.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

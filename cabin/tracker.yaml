@@ -1,0 +1,9 @@
+# ByteTrack settings tuned for a slow (~2 fps) cabin camera:
+# remember a lost person much longer so they keep the same ID (fewer fake "new visitors").
+tracker_type: bytetrack
+track_high_thresh: 0.25    # first-stage match threshold
+track_low_thresh: 0.1      # second-stage (low confidence) match threshold
+new_track_thresh: 0.4      # need this confidence to start a NEW person ID
+track_buffer: 60           # frames to remember a lost person (~30 s at 2 fps)
+match_thresh: 0.9          # looser matching: people move further between slow frames
+fuse_score: True

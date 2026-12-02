@@ -1,0 +1,15 @@
+[Unit]
+Description=Cabin Monitor -> Supabase sync
+After=network-online.target cabin-monitor.service
+Wants=network-online.target
+
+[Service]
+User=work24
+WorkingDirectory=/home/work24/RASPI2/cabin
+ExecStart=/usr/bin/python3 cabin_sync.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

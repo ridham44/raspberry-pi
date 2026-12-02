@@ -1,0 +1,17 @@
+[Unit]
+Description=Cabin Monitor (people, posture, activity) - web on port 8001
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=work24
+WorkingDirectory=/home/work24/RASPI2/cabin
+ExecStart=/home/work24/RASPI2/cabin/venv/bin/python /home/work24/RASPI2/cabin/cabin_monitor.py
+Environment=PYTHONUNBUFFERED=1 GLOG_minloglevel=2 TF_CPP_MIN_LOG_LEVEL=2
+StandardOutput=append:/home/work24/RASPI2/cabin/run.log
+StandardError=append:/home/work24/RASPI2/cabin/run.log
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
