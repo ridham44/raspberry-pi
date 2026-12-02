@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pi Camera</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body>
+<header><h1>Pi Camera</h1><nav><a href="/">Live</a><a href="/gallery">Gallery</a></nav></header>
+<main>
+  <div id="err" class="error hidden"></div>
+  <div class="live"><img id="live" src="/video" alt="live view"></div>
+  <div id="counter" class="counter hidden">
+    <div class="big"><div><b>IN</b><span id="c-in">0</span></div><div><b>OUT</b><span id="c-out">0</span></div><div><b>INSIDE NOW</b><span id="c-inside">0</span></div></div>
+    <div id="c-doors" class="doors"></div>
+    <div class="controls">
+      <button id="set0">Set Door 1 line</button><button id="flip0">Flip Door 1 IN</button>
+      <button id="set1">Set Door 2 line</button><button id="flip1">Flip Door 2 IN</button>
+      <button id="creset" class="danger">Reset counts</button>
+    </div>
+    <div id="c-help"></div>
+    <ul id="c-recent" class="recent"></ul>
+  </div>
+  <div class="controls">
+    <button id="snap">Snapshot</button>
+    <button id="motion">Motion</button>
+    <button id="boxes">Boxes</button>
+    <button id="detect">Detect</button>
+    <button id="speak" class="off">Speak: off</button>
+  </div>
+  <div id="msg"></div>
+  <div class="seeing"><b>I can see</b><span id="s-objects">-</span></div>
+  <div class="events"><b>Detections</b><ul id="events"><li>nothing yet</li></ul></div>
+  <div class="status">
+    <div><b>Source</b><span id="s-source">-</span></div>
+    <div><b>FPS</b><span id="s-fps">-</span></div>
+    <div><b>Motion</b><span id="s-motion">-</span></div>
+    <div><b>Photos</b><span id="s-photos">-</span></div>
+    <div><b>CPU temp</b><span id="s-temp">-</span></div>
+    <div><b>Resolution</b><span id="s-res">-</span></div>
+    <div><b>Detect time</b><span id="s-det">-</span></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function show(s){
+  $('s-source').textContent = s.source;
+  $('s-fps').textContent = s.fps;
+  $('s-motion').textContent = s.motion_enabled ? (s.motion_now ? 'ON - detected!' : 'ON') : 'OFF';
+  $('s-photos').textContent = s.photos;
+  $('s-temp').textContent = s.cpu_temp == null ? 'n/a' : s.cpu_temp + ' °C';
+  $('s-res').textContent = s.resolution;
+  $('motion').className = s.motion_enabled ? '' : 'off';
+  $('motion').textContent = 'Motion: ' + (s.motion_enabled ? 'on' : 'off');
+  $('boxes').className = s.draw_boxes ? '' : 'off';
+  $('boxes').textContent = 'Boxes: ' + (s.draw_boxes ? 'on' : 'off');
+  $('detect').className = s.detect_enabled ? '' : 'off';
+  $('detect').textContent = 'Detect: ' + (s.detect_enabled ? 'on' : 'off');
+  $('s-det').textContent = s.detect_enabled && s.det_ms ? s.det_ms + ' ms' : '-';
+  const objs = Object.entries(s.objects || {});
+  $('s-objects').textContent = s.detector_error ? 'Detector error: ' + s.detector_error
+    : !s.detect_enabled ? 'detection is off'
+    : objs.length ? objs.map(([l, n]) => n + ' × ' + l).join(', ') : 'nothing';
+  const ev = s.events || [];
+  if (ev.length) $('events').innerHTML = ev.map(e =>
+    `<li><span>${e.time}</span> ${e.count} × <b>${e.label}</b> <small>${Math.round(e.conf * 100)}%</small></li>`).join('');
+  for (const e of ev.slice().reverse()) {
+    if (e.id > lastEvent) {
+      if (lastEvent >= 0 && speaking) say(`I see ${e.count > 1 ? e.count + ' ' + e.label + 's' : 'a ' + e.label}`);
+      lastEvent = e.id;
+    }
+  }
+  if (lastEvent < 0) lastEvent = ev.length ? ev[0].id : 0;
+  $('err').classList.toggle('hidden', !s.error);
+  $('err').textContent = s.error ? 'Camera error: ' + s.error + ' (retrying automatically)' : '';
+}
+let lastEvent = -1, speaking = false;
+function say(text){ if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
+async function poll(){
+  try { show(await (await fetch('/api/status')).json()); } catch(e) { $('err').textContent='Lost connection to Pi'; $('err').classList.remove('hidden'); }
+}
+async function post(url){ const r = await fetch(url,{method:'POST'}); return r.json(); }
+$('snap').onclick = async () => { const r = await post('/api/snapshot'); $('msg').textContent = r.ok ? 'Saved ' + r.name : 'Failed: ' + r.error; poll(); };
+$('motion').onclick = async () => show(await post('/api/toggle/motion'));
+$('boxes').onclick = async () => show(await post('/api/toggle/boxes'));
+$('detect').onclick = async () => show(await post('/api/toggle/detect'));
+$('speak').onclick = () => { speaking = !speaking; $('speak').className = speaking ? '' : 'off';
+  $('speak').textContent = 'Speak: ' + (speaking ? 'on' : 'off'); if (speaking) say('Speaking on'); };
+// ---------------- people counter
+let lastCross = null, setting = null, pts = [];
+function showCount(c){
+  if (!c.enabled) return;
+  $('counter').classList.remove('hidden');
+  $('c-in').textContent = c.total_in; $('c-out').textContent = c.total_out; $('c-inside').textContent = c.inside;
+  $('c-doors').innerHTML = c.doors.map(d => `<div><b>${d.name}</b>IN ${d.in} · OUT ${d.out}</div>`).join('')
+    + `<div><b>Tracking now</b>${c.tracking} person(s)</div>`;
+  $('c-recent').innerHTML = c.recent.map(e =>
+    `<li><span>${e.time}</span> ${e.door}: <b class="${e.dir}">${e.dir.toUpperCase()}</b> <small>#${e.id}</small></li>`).join('');
+  const top = c.recent[0], key = top ? top.time + top.door + top.dir + top.id : null;
+  if (lastCross !== null && key && key !== lastCross && speaking) say(`Person ${top.dir === 'in' ? 'came in' : 'went out'} at ${top.door}`);
+  lastCross = key || '';
+}
+async function pollCount(){ try { showCount(await (await fetch('/api/count')).json()); } catch(e) {} }
+[0, 1].forEach(i => {
+  $('set' + i).onclick = () => { setting = i; pts = [];
+    $('c-help').textContent = `Door ${i + 1}: click the START of the line on the picture, then the END. Draw it across the doorway.`; };
+  $('flip' + i).onclick = async () => showCount(await post(`/api/door/${i}/flip`));
+});
+$('creset').onclick = async () => { if (confirm('Reset all counts to 0?')) showCount(await post('/api/count/reset')); };
+$('live').onclick = async ev => {
+  if (setting === null) return;
+  const r = ev.target.getBoundingClientRect();
+  pts.push([(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]);
+  if (pts.length === 1) { $('c-help').textContent = `Door ${setting + 1}: now click the END of the line.`; return; }
+  const [[x1, y1], [x2, y2]] = pts, i = setting; setting = null;
+  const res = await fetch(`/api/door/${i}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({x1, y1, x2, y2})});
+  showCount(await res.json());
+  $('c-help').textContent = `Door ${i + 1} line saved. The arrow points to the IN side — use "Flip" if it is the wrong way.`;
+};
+poll(); setInterval(poll, 2000); pollCount(); setInterval(pollCount, 1000);
+</script>
+</body></html>

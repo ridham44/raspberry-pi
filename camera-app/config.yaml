@@ -1,0 +1,55 @@
+# Camera web app configuration. Restart the service after editing:
+#   sudo systemctl restart camera-app
+
+camera:
+  # One of: picamera2 | usb | stream
+  source: stream                                 # phone camera (IP Webcam app)
+  rotate: 0                                      # 0 | 90 | 180 | 270, clockwise
+  width: 960                                     # phone is 16:9, so 960x540
+  height: 540
+  fps: 10
+  usb_device: 0                                  # /dev/video0
+  stream_url: "http://192.168.1.24:8080/video"  # phone running the IP Webcam app
+  retry_seconds: 5                               # retry interval if the camera fails
+  jpeg_quality: 70                               # live view JPEG quality (lower = less Wi-Fi)
+
+motion:
+  enabled: false            # off by default; object detection saves photos instead
+  draw_boxes: true          # draw rectangles around motion on the live view
+  sensitivity: 25           # pixel difference threshold (0-255); lower = more sensitive
+  blur: 21                  # Gaussian blur kernel size (odd number)
+  min_area: 800             # minimum changed area in pixels for a region to count
+  cooldown_seconds: 5       # at most one motion photo per this many seconds
+
+detection:
+  enabled: true                     # can also be switched on/off from the web page
+  model: models/yolox_s.onnx        # OpenCV Zoo YOLOX-S, COCO 80 classes
+  input_size: 640
+  confidence: 0.5                   # 0-1; lower = finds more, but more mistakes
+  nms: 0.45
+  swap_rb: false                    # colour order fed to the model
+  classes: [person]                 # only detect these (remove this line to detect all 80 objects)
+  threads: 4
+  announce_after_seconds: 10        # an object counts as "new" if not seen for this long
+  save_on: [person]                 # save a photo when one of these appears (e.g. [person, cat, dog])
+  save_cooldown_seconds: 30
+
+counting:
+  enabled: true
+  data_dir: counting                # counts.json, doors.json, crossings_<date>.csv
+  margin: 0.05                      # must move this far (fraction of height) past a line to count
+  # Door lines in fractions of the picture (0-1). Set them by clicking on the web page;
+  # once set they are saved in counting/doors.json and these defaults are ignored.
+  doors:
+    - {name: "Door 1", x1: 0.05, y1: 0.70, x2: 0.45, y2: 0.70, flip: false}
+    - {name: "Door 2", x1: 0.55, y1: 0.70, x2: 0.95, y2: 0.70, flip: false}
+
+storage:
+  photo_dir: /home/work24/RASPI2/camera-app/photos
+  max_photos: 500
+  max_mb: 500
+  photo_quality: 85
+
+server:
+  host: 0.0.0.0
+  port: 8000

@@ -1,0 +1,17 @@
+[Unit]
+Description=Raspberry Pi camera web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=work24
+WorkingDirectory=/home/work24/RASPI2/camera-app
+ExecStart=/usr/bin/python3 app.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

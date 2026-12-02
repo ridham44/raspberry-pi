@@ -1,0 +1,7 @@
+# Copy to cloud.yaml and fill in. Do not share or commit cloud.yaml.
+supabase_url: https://YOUR-PROJECT.supabase.co
+anon_key: YOUR-ANON-PUBLIC-KEY          # Supabase -> Project Settings -> API -> anon public
+device_id: work24rspi
+device_key: PASTE-FROM-SCHEMA-SQL-OUTPUT
+heartbeat_seconds: 60
+video_url_file: /tmp/tunnel-url         # written by start-tunnel.sh (live video link)

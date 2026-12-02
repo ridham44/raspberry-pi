@@ -1,0 +1,116 @@
+# Cabin Monitor settings. Restart the program after editing.
+
+camera:
+  source: rtsp                               # picamera2 | rtsp | stream
+  # Dahua IP camera. subtype=1 = lighter sub-stream. Password goes in camera.secret (chmod 600), not here.
+  rtsp_url: "rtsp://admin:{password}@192.168.0.240:554/cam/realmonitor?channel=1&subtype=1"
+  stream_url: "http://192.168.1.24:8080/video"   # used when source: stream (phone IP Webcam)
+  width: 704
+  height: 576
+  rotate: 0                                  # 0 | 90 | 180 | 270
+
+models:
+  pose: models/yolo11n-pose.pt               # person detection + tracking + 17 body points
+  objects: models/yolo11n.pt                 # phone, laptop, cup, book... (COCO)
+  objects_every: 6                           # run object model every N frames
+  imgsz: 640
+  person_conf: 0.3
+  face: models/face_landmarker.task          # MediaPipe: eyes, mouth, head direction
+  gesture: models/gesture_recognizer.task    # MediaPipe: thumbs up, victory, open palm...
+  movinet: models/movinet_a0_stream.tflite   # activity name (Kinetics-600)
+  movinet_labels: models/kinetics_600_labels.txt
+  ppe: models/ppe_sh17_yolov8n.pt            # SH17 YOLOv8n: glasses, face-mask, helmet, gloves, vest... (CC BY-NC-SA, non-commercial)
+  gender_insight: models/gender/genderage.onnx      # InsightFace buffalo_l genderage (non-commercial research)
+  gender: models/gender/gender_googlenet.onnx   # ONNX Model Zoo, Adience (research / non-commercial use)
+  clothing: models/segformer_b0_clothes      # SegFormer-B0 (ATR): top / pants / skirt / dress / arms regions (MIT)
+
+features:                                    # switch parts off to make it faster / cooler
+  face: true
+  gesture: true
+  movinet: true
+  ppe: true
+  clothing: true
+  gender: true                               # appearance-based estimate, only on clearly visible faces
+
+scheduler:                                   # Model Manager: decides which model runs when
+  idle_after: 10                             # seconds with nobody -> IDLE mode
+  idle_interval: 1.0                         # in IDLE, look for people once per second
+  max_fps: 3                                 # ACTIVE: max analysed frames per second (halved when hot)
+  confirm_frames: 6                          # a person must be seen this many frames to count as a visitor
+  temp_warm: 80                              # deg C: heavy models run half as often
+  temp_hot: 86                               # deg C: heavy models paused until cooler
+
+rules:
+  drowsy_seconds: 2.0                        # eyes closed this long = drowsy
+  still_speed: 0.02                          # movement below this (fraction of width/s) = still
+  forget_after: 30                           # seconds before a person who left is removed (keeps same ID)
+  show_seconds: 5                            # keep a person on the dashboard this long after last seen (no flicker)
+  idle_minutes: 3                            # a seated person who has not moved for this many minutes is flagged "idle"
+  reid_seconds: 20                           # new tracker ID where someone was lost < N s ago = same person
+  hold_seconds: 5                            # keep "Eating"/"Drinking" shown this long after hand leaves mouth
+
+objects:                                     # YOLO11n object detection + counting
+  every: 4                                   # run every N analysed frames (overrides models.objects_every)
+  conf: 0.3                                  # min confidence for a box
+  iou: 0.6                                   # NMS overlap: higher keeps side-by-side laptops apart
+  track: true                                # ByteTrack on objects -> "unique today" counts
+  confirm: 3                                 # a tracked object must be seen in N passes to count as unique
+  clear_when_idle: false                     # keep showing objects when nobody is present
+  class_conf: {}                             # per-class minimum, e.g. {tv: 0.5}
+  zones: {}                                  # optional, coordinates 0-1 of the frame, e.g.
+  #  desk: [[0.15, 0.55], [0.95, 0.55], [0.95, 0.85], [0.15, 0.85]]
+
+ppe:                                         # SH17 PPE on each tracked person (crop)
+  every_s: 4                                 # check each person every N seconds
+  imgsz: 416
+  default_conf: 0.5
+  conf: {face-mask: 0.75, glasses: 0.55, helmet: 0.6, gloves: 0.95, safety-vest: 0.6}
+  min_head_px: 60                            # ignore face items on heads smaller than this (distant faces gave false masks)
+  min_person_px: 120
+  vote_n: 5                                  # remember the last N checks
+  vote_k: 3                                  # item counts as worn if seen in K of them
+  required: []                               # items to report as MISSING when not seen, e.g. [face-mask, helmet]
+
+clothing:                                    # SegFormer-B0 regions + OpenCV colour
+  every_s: 20                                # re-check each person every N seconds
+  size: 256                                  # model input size (256 ~ 250 ms on Pi 5)
+  min_region_frac: 0.04
+  short_sleeve_ratio: 0.12                   # visible arm skin / top pixels above this = short sleeves
+
+gender:
+  every_s: 3                                 # one estimate per person every N s (face must be visible)
+  min_face_px: 40                            # face box height needed
+  min_prob: 0.6                              # single estimates closer to 50/50 are ignored
+  votes: 9                                   # remember the last N estimates
+  min_votes: 3                               # show nothing until N estimates exist
+  min_agree: 0.7                             # and this share of them agree
+
+server:
+  port: 8001
+log_dir: logs
+
+table_monitor:                               # Smart Table Monitoring (draw the zone on the dashboard -> turns on)
+  enabled: false
+  scan_every_s: 2.0                          # run YOLO11n on the enlarged table crop every N s (also when nobody is around)
+  crop_imgsz: 640
+  detect_conf: 0.25                          # raw detector threshold; food/object thresholds are in rules
+  yoloe: true                                # open-vocabulary detector for plates / snacks on the table crop
+  yoloe_every_s: 6.0
+  eating_check: true                         # hand-at-mouth with MediaPipe hands + face
+  identify: true                             # same person returning = same Person number (body+clothes, face, gender check)
+  id_match: 0.62                             # similarity needed to say 'same person' (0.62: measured on ceiling cam — same-person 99%, different-people max 0.55, 0 wrong-merge)
+  tables: []                                 # [{id: table_1, name: Table 1, zone: [[x,y],...]}]  (0-1 of the frame)
+  rules:
+    food_conf: 0.35
+    object_conf: 0.35
+    interaction_margin: 0.35                 # area around the table where a person counts as "at the table"
+    count_standing_near: false
+    confirm_s: 3.0                           # evidence must hold this long to switch ON
+    clear_s: 6.0                             # ...and be gone this long to switch OFF
+    transition_s: 1.5
+    person_clear_s: 4.0                      # person gone this long = 'person left'
+    seat_grace_s: 12.0                       # gaps shorter than this keep one sitting
+    min_visibility: 0.5
+    eat_finish_s: 300                        # no eating action for 5 min = meal finished (finish time = last bite)
+    eating_needs_food: true                  # hand-to-mouth counts as eating only while food is on the table
+  # food_labels / food_related / ignore: optional lists to override the defaults in table_monitor.py

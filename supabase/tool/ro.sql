@@ -1,0 +1,1 @@
+create or replace function refresh_online() returns void language sql security definer set search_path = public as $$ update devices set online = false where online and last_seen < now() - interval '45 seconds'; $$; select 'ok' s;

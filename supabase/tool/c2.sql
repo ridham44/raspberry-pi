@@ -1,0 +1,1 @@
+delete from object_events; delete from visits where source='frame'; delete from live_cabin; select 'clean' s;
