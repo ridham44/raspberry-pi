@@ -153,11 +153,12 @@ export default function CamerasPage() {
           const lv = live[c.id];
           const fresh = !!lv && now - lv.updated < 60e3;
           const stale = g?.snap_age == null || g.snap_age > 30;
-          const src = !base ? null : g?.has_snap ? `${base}/snap/${c.key}.jpg?t=${tick}` : running ? `${base}/ai/${c.key}/video` : null;
+          // AI cameras show the Pi's annotated live feed (boxes + "standing, on laptop"...); others the snapshot
+          const src = !base ? null : running ? `${base}/ai/${c.key}/video` : g?.has_snap ? `${base}/snap/${c.key}.jpg?t=${tick}` : null;
           return (
             <div key={c.key} className={`card overflow-hidden transition ${on ? "ring-2 ring-accent/70" : ""}`}>
               <button type="button" onClick={() => setOpen(c.key)} className="relative block aspect-video w-full bg-black" aria-label={`Open ${c.name}`}>
-                {src ? (g?.has_snap ? <Snap src={src} alt={c.name} />
+                {src ? (!running && g?.has_snap ? <Snap src={src} alt={c.name} />
                   // eslint-disable-next-line @next/next/no-img-element
                   : <img src={src} alt={c.name} className="absolute inset-0 h-full w-full object-cover" />)
                   : <div className="absolute inset-0 grid place-items-center px-4 text-center text-xs text-white/60">

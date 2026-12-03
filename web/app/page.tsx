@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabase, DEVICE, type Device, type Cabin, type PersonCard, type ObjectEvent, type Visit, type PersonDay } from "@/lib/supabase";
+import { supabase, DEVICE, CAMERAS, GATEWAY_DEVICE, type Device, type Cabin, type PersonCard, type ObjectEvent, type Visit, type PersonDay } from "@/lib/supabase";
 import { dur, time } from "@/lib/format";
 import AiCameras from "@/components/AiCameras";
 import StatusPill, { MetaChip } from "@/components/StatusPill";
@@ -29,6 +29,18 @@ export default function LivePage() {
   const [now, setNow] = useState(Date.now());
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [gwUrl, setGwUrl] = useState<string | null>(null);
+
+  // NVR cameras have no tunnel of their own: their person photos come through the Pi's NVR gateway
+  const camKey = CAMERAS.find((c) => c.id === DEVICE && c.id.startsWith("nvr-"))?.key ?? null;
+  useEffect(() => {
+    if (!camKey) return;
+    const load = () => supabase.from("devices").select("video_url").eq("id", GATEWAY_DEVICE).maybeSingle()
+      .then(({ data }) => setGwUrl((data as { video_url: string | null } | null)?.video_url ?? null));
+    load();
+    const t = setInterval(load, 60e3);
+    return () => clearInterval(t);
+  }, [camKey]);
 
   const loadLogs = useCallback(async () => {
     const since = istMidnightIso();
@@ -161,7 +173,7 @@ export default function LivePage() {
         ) : people.length === 0
           ? <Card><EmptyState icon={online ? "users" : "wifiOff"} title={online ? "Nobody in view" : "Camera offline"}
               description={online ? "People appear here as soon as the camera sees them." : "Live people cards return when the Pi is back online."} /></Card>
-          : <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{people.map((p) => <Person key={p.id} p={p} now={now} videoUrl={online ? dev?.video_url : null} />)}</div>}
+          : <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{people.map((p) => <Person key={p.id} p={p} now={now} videoUrl={!online ? null : dev?.video_url ?? (camKey && gwUrl ? `${gwUrl}/ai/${camKey}` : null)} />)}</div>}
       </section>
 
       <Card className="overflow-hidden">

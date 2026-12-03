@@ -193,12 +193,17 @@ class H(BaseHTTPRequestHandler):
                 self._head(404, "text/plain"); self.wfile.write(b"no picture yet"); return
             self._head(200, "image/jpeg"); self.wfile.write(s["jpg"]); return
         if p.startswith("/ai/"):
-            parts = p.split("/")                                  # ['', 'ai', key, 'video'|'raw']
-            c = BY_KEY.get(parts[2]) if len(parts) == 4 else None
-            if not c or not c.get("port") or parts[3] not in ("video", "raw"):
+            parts = p.split("/")                                  # ['', 'ai', key, 'video'|'raw'] or [..., 'person', '<id>.jpg']
+            c = BY_KEY.get(parts[2]) if len(parts) in (4, 5) else None
+            if len(parts) == 5:                                   # live cropped photo of one person (dashboard cards)
+                ok = parts[3] == "person" and parts[4].endswith(".jpg") and parts[4][:-4].isdigit()
+                sub = f"person/{parts[4]}"
+            else:
+                ok, sub = parts[3] in ("video", "raw"), parts[3]
+            if not c or not c.get("port") or not ok:
                 self._head(404, "text/plain"); return
             try:
-                up = urllib.request.urlopen(f"http://127.0.0.1:{c['port']}/{parts[3]}", timeout=10)
+                up = urllib.request.urlopen(f"http://127.0.0.1:{c['port']}/{sub}", timeout=10)
             except Exception:
                 self._head(503, "text/plain"); self.wfile.write(b"AI not running on this camera"); return
             self._head(200, up.headers.get("Content-Type", "multipart/x-mixed-replace"))
