@@ -753,6 +753,13 @@ def put_label(frame, text, x, y, bg, fg=(0, 0, 0), scale=0.45):
     cv2.putText(frame, text, (x + 3, y), cv2.FONT_HERSHEY_SIMPLEX, scale, fg, 1, cv2.LINE_AA)
 
 
+def seen_window(base):
+    """How long ago a person may have been seen and still count as in view. At least `base` seconds, but
+    ~2.5 frames at the current frame rate: with several AI cameras a slot can drop to 0.2 fps (a frame every
+    5 s), and a fixed 1 s window then showed IN CABIN 0 and no person boxes at all."""
+    return max(base, min(30.0, 2.5 / max(fps_now, 0.05)))
+
+
 def draw(frame, objs):
     h, w = frame.shape[:2]
     for name, poly in (OBJ.get("zones") or {}).items():               # zones
@@ -771,7 +778,7 @@ def draw(frame, objs):
         put_label(frame, f"{d['label']} {d['conf']:.2f}" + (f" #{d['id']}" if d["id"] is not None else ""),
                   x1, y1 - 2, col, scale=0.4)
     for p in people.values():
-        if p.box is None or time.time() - p.last > 1.0:
+        if p.box is None or time.time() - p.last > seen_window(1.0):
             continue
         col = COLORS[p.id % len(COLORS)]
         x1, y1, x2, y2 = map(int, p.box)
@@ -798,7 +805,7 @@ def draw(frame, objs):
             put_label(frame, t, x1, y1 + 18 + i * 18, col, scale=0.5)
     if TMON is not None:
         TM.draw_tables(frame, TMON)
-    n = sum(1 for p in people.values() if time.time() - p.last < 1.0 and p.hits >= SCH.get("confirm_frames", 3))
+    n = sum(1 for p in people.values() if time.time() - p.last < seen_window(1.0) and p.hits >= SCH.get("confirm_frames", 3))
     cv2.rectangle(frame, (0, 0), (w, 30), (0, 0, 0), -1)
     cv2.putText(frame, f"{datetime.now():%H:%M:%S}   IN CABIN: {n}   peak {stats['peak']}   "
                 f"visitors today {len(stats['unique'])}   {fps_now:.1f} fps", (8, 21),
@@ -1232,7 +1239,7 @@ def analysis_loop(cam):
                 log.warning("table analysis failed: %s", e)
 
         with lock:
-            active = [p for p in people.values() if now - p.last < RULES.get("show_seconds", 5) and p.hits >= SCH.get("confirm_frames", 3)]
+            active = [p for p in people.values() if now - p.last < seen_window(RULES.get("show_seconds", 5)) and p.hits >= SCH.get("confirm_frames", 3)]
             stats["peak"] = max(stats["peak"], len(active))
             for p in active:                         # log state changes
                 key = p.summary()
@@ -1493,7 +1500,7 @@ def video():
 def api():
     now = time.time()
     with lock:
-        act = [p for p in people.values() if now - p.last < RULES.get("show_seconds", 5) and p.hits >= SCH.get("confirm_frames", 3)]
+        act = [p for p in people.values() if now - p.last < seen_window(RULES.get("show_seconds", 5)) and p.hits >= SCH.get("confirm_frames", 3)]
         det = list(objects_detail)
         cur = object_counts(det)
         zones = {}
