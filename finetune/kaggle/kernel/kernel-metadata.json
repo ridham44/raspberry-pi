@@ -1,0 +1,13 @@
+{
+ "id": "ridham44p/finetune-office-cams-final",
+ "title": "finetune-office-cams-final",
+ "code_file": "finetune_final.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": true,
+ "dataset_sources": ["ridham44p/office-cams-finetune"],
+ "competition_sources": [],
+ "kernel_sources": []
+}

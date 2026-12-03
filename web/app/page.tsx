@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase, DEVICE, type Device, type Cabin, type PersonCard, type ObjectEvent, type Visit, type PersonDay } from "@/lib/supabase";
 import { dur, time } from "@/lib/format";
-import LiveVideo from "@/components/LiveVideo";
+import AiCameras from "@/components/AiCameras";
 import StatusPill, { MetaChip } from "@/components/StatusPill";
 import PageHeader from "@/components/ui/PageHeader";
 import Stat from "@/components/ui/Stat";
@@ -94,7 +94,7 @@ export default function LivePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Live overview" description={`Real-time activity in ${dev?.name ?? "the cabin"}: people, objects and time spent.`}
+      <PageHeader title="Live overview" description="Every camera with AI switched on, live. Details below are for the camera you click."
         meta={<>
           <StatusPill online={online} lastMs={lastMs} now={now} label={dev?.name ?? DEVICE} />
           {online && cabin?.system?.mode && (
@@ -108,6 +108,13 @@ export default function LivePage() {
 
       {err && <Alert tone="bad" title="Database error">{err}</Alert>}
 
+      <AiCameras />
+
+      <div className="flex items-center gap-2 pt-1">
+        <Icon name="activity" size={16} className="text-accent" />
+        <h2 className="text-lg font-semibold tracking-tight">Details · {dev?.name ?? "camera"}</h2>
+      </div>
+
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="In cabin now" value={fresh ? cabin?.in_cabin ?? 0 : "–"} icon="users" highlight loading={!ready}
           hint={fresh ? (people.length ? `${people.length} tracked in view` : "Nobody in view") : online ? "Waiting for data" : "Camera offline"} />
@@ -117,20 +124,15 @@ export default function LivePage() {
           hint={objectRows.length ? `${objectRows.filter((r) => r.now).length} kinds right now` : "Nothing detected"} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <div className="min-w-0 xl:col-span-2">
-          <LiveVideo url={dev?.video_url} online={online} title="Analysed camera feed"
-            note="People, actions and objects are drawn on the picture" />
-        </div>
-
+      <div className="grid gap-4">
         {/* objects table */}
-        <Card className="flex flex-col overflow-hidden xl:max-h-[640px]">
+        <Card className="flex flex-col overflow-hidden">
           <CardHeader title="Objects" icon="box" count={objectRows.length || undefined}
             description="In view right now and unique items seen today" />
           {!ready ? <ListSkeleton /> : objectRows.length === 0
             ? <EmptyState compact icon="box" title="No objects seen today" description="Detected items will be listed here." />
             : (
-              <TableWrap maxHeight="max-h-[420px] xl:max-h-none xl:flex-1">
+              <TableWrap maxHeight="max-h-[420px]">
                 <table className="data-table compact">
                   <thead><tr><th>Object</th><th className="r">In view now</th><th className="r">Unique today</th></tr></thead>
                   <tbody>

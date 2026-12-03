@@ -10,8 +10,8 @@ camera:
   rotate: 0                                  # 0 | 90 | 180 | 270
 
 models:
-  pose: models/yolo11n-pose.pt               # person detection + tracking + 17 body points
-  objects: models/yolo11n.pt                 # phone, laptop, cup, book... (COCO)
+  pose: models/yolo11n-pose_office.pt               # person detection + tracking + 17 body points
+  objects: models/yolo11n_office.pt                 # phone, laptop, cup, book... (COCO)
   objects_every: 6                           # run object model every N frames
   imgsz: 640
   person_conf: 0.3

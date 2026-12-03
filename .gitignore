@@ -50,3 +50,13 @@ youtube/
 # ---- os ----
 .DS_Store
 Thumbs.db
+
+# ML training datasets (huge, regenerable)
+cabin/training/
+cabin/bench/
+finetune/*
+!finetune/*.py
+!finetune/*.sh
+!finetune/kaggle/
+finetune/kaggle/*
+!finetune/kaggle/kernel/

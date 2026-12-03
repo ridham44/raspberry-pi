@@ -6,7 +6,52 @@ export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 );
 
-export const DEVICE = process.env.NEXT_PUBLIC_DEVICE_ID || "work24rspi";
+/** Cameras on the Pi. Each one is its own device in Supabase (own live data, visits, history and video link). */
+/** `key` = the Pi gateway's name for the camera (snapshots, AI selection); `id` = its Supabase device. */
+export const CAMERAS: { key: string; id: string; name: string; hint: string }[] = [
+  { key: "ch01", id: "nvr-ch01", name: "Staircase", hint: "NVR channel 1" },
+  { key: "ch02", id: "nvr-ch02", name: "Operation", hint: "NVR channel 2" },
+  { key: "ch03", id: "nvr-ch03", name: "Hall 2", hint: "NVR channel 3" },
+  { key: "ch04", id: "nvr-ch04", name: "Hall 1", hint: "NVR channel 4" },
+  { key: "ch05", id: "nvr-ch05", name: "Main entry", hint: "NVR channel 5" },
+  { key: "ch07", id: "nvr-ch07", name: "Conference", hint: "NVR channel 7" },
+  { key: "ch08", id: "nvr-ch08", name: "Development", hint: "NVR channel 8" },
+  { key: "ch09", id: "nvr-ch09", name: "Kitchen", hint: "NVR channel 9" },
+  { key: "ch10", id: "nvr-ch10", name: "Corridor", hint: "NVR channel 10" },
+  { key: "ch11", id: "nvr-ch11", name: "Work desks", hint: "NVR channel 11" },
+  { key: "picam", id: "work24rspi-picam", name: "Pi camera", hint: "Raspberry Pi ribbon camera" },
+];
+/** The Pi's NVR gateway: serves every camera's snapshot and runs the AI selection. */
+export const GATEWAY_DEVICE = "work24rspi-nvr";
+export const MAX_AI = 4;
+const CAM_KEY = "netraiq-cam";
+/** Camera shown when none was picked yet. (Cabin and Server room cameras are not used.) */
+const DEFAULT_CAMERA = "nvr-ch08";
+
+/** Selected camera: ?cam=<id> in the link, else the last choice in this browser, else the CCTV camera.
+ *  On the server (and during the first render) it is always the default camera. */
+function pickDevice(): string {
+  const fallback = DEFAULT_CAMERA;
+  if (typeof window === "undefined") return fallback;
+  try {
+    const q = new URLSearchParams(window.location.search).get("cam");
+    if (q && CAMERAS.some((c) => c.id === q)) { window.localStorage.setItem(CAM_KEY, q); return q; }
+    const saved = window.localStorage.getItem(CAM_KEY);
+    if (saved && CAMERAS.some((c) => c.id === saved)) return saved;
+  } catch { /* storage blocked: use the default camera */ }
+  return fallback;
+}
+
+export const DEVICE = pickDevice();
+
+/** Switch camera: remembered in this browser, then the page reloads so every query uses the new device. */
+export function setCamera(id: string, path?: string) {
+  try { window.localStorage.setItem(CAM_KEY, id); } catch { /* ignore */ }
+  const u = new URL(window.location.href);
+  u.searchParams.delete("cam");
+  if (path) u.pathname = path;
+  window.location.href = u.toString();
+}
 
 export type Door = { name: string; in: number; out: number };
 export type Live = {

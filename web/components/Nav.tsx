@@ -2,15 +2,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { supabase, DEVICE } from "@/lib/supabase";
+import { supabase, DEVICE, CAMERAS, setCamera } from "@/lib/supabase";
 import { ago } from "@/lib/format";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import { StatusDot } from "@/components/ui/Badge";
 
 const links: { href: string; label: string; icon: IconName; hint: string }[] = [
+  { href: "/cameras", label: "All cameras", icon: "grid", hint: "Every camera side by side" },
   { href: "/", label: "Live", icon: "activity", hint: "People, objects and activity" },
   { href: "/table", label: "Table", icon: "utensils", hint: "Smart table monitoring" },
-  { href: "/camera", label: "Camera", icon: "camera", hint: "Raw camera footage" },
   { href: "/heatmap", label: "Heatmap", icon: "flame", hint: "Where people spend time" },
   { href: "/visits", label: "Visits", icon: "door", hint: "Every visit, by day" },
   { href: "/history", label: "History", icon: "chart", hint: "Trends over time" },
@@ -66,6 +66,59 @@ function DeviceCard() {
   );
 }
 
+/** Camera picker: every page (Live, Visits, History...) shows the selected camera. Rendered after mount. */
+function CameraSwitch() {
+  const [cur, setCur] = useState<string | null>(null);
+  const [live, setLive] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setCur(DEVICE);
+    const load = async () => {
+      const { data } = await supabase.from("devices").select("id,last_seen").in("id", CAMERAS.map((c) => c.id));
+      const m: Record<string, boolean> = {};
+      for (const d of (data ?? []) as { id: string; last_seen: string | null }[])
+        m[d.id] = !!d.last_seen && Date.now() - new Date(d.last_seen).getTime() < 90e3;
+      setLive(m);
+    };
+    load();
+    const t = setInterval(load, 30e3);
+    return () => clearInterval(t);
+  }, []);
+  const on = cur ? live[cur] : undefined;
+  return (
+    <div className="px-3 pb-4">
+      <label htmlFor="cam-pick" className="block pb-2 text-[11px] font-medium tracking-wider text-faint uppercase">Camera</label>
+      <div className="relative">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2">
+          <StatusDot tone={on === undefined ? "neutral" : on ? "good" : "bad"} pulse={!!on} />
+        </span>
+        <select id="cam-pick" value={cur ?? ""} onChange={(e) => setCamera(e.target.value)}
+          className="h-9 w-full appearance-none rounded-[10px] border border-line bg-subtle/60 pl-7 pr-8 text-sm font-medium outline-none focus:border-accent">
+          {cur === null && <option value="">Loading…</option>}
+          {CAMERAS.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}{live[c.id] ? " · AI on" : ""}</option>
+          ))}
+        </select>
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint">▾</span>
+      </div>
+    </div>
+  );
+}
+
+function LogoutButton() {
+  const [busy, setBusy] = useState(false);
+  const out = async () => {
+    setBusy(true);
+    await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    window.location.href = "/login";
+  };
+  return (
+    <button type="button" onClick={out} disabled={busy}
+      className="mt-2 flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-subtle hover:text-fg disabled:opacity-50">
+      <Icon name="logout" size={17} className="text-faint" />{busy ? "Signing out…" : "Log out"}
+    </button>
+  );
+}
+
 function Brand() {
   return (
     <Link href="/" className="flex items-center gap-2.5">
@@ -108,17 +161,19 @@ export default function Nav() {
     return () => window.removeEventListener("keydown", k);
   }, [open]);
   const page = links.find((l) => l.href === path);
+  if (path === "/login") return null;
 
   return (
     <>
       {/* desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-panel lg:flex">
         <div className="px-5 pt-5 pb-6"><Brand /></div>
+        <CameraSwitch />
         <div className="flex-1 overflow-y-auto px-3">
           <p className="px-3 pb-2 text-[11px] font-medium tracking-wider text-faint uppercase">Monitor</p>
           <Links path={path} />
         </div>
-        <div className="p-3"><DeviceCard /></div>
+        <div className="p-3"><DeviceCard /><LogoutButton /></div>
       </aside>
 
       {/* mobile / tablet top bar */}
@@ -143,8 +198,9 @@ export default function Nav() {
                 <Icon name="x" size={18} />
               </button>
             </div>
+            <CameraSwitch />
             <div className="flex-1 overflow-y-auto px-3"><Links path={path} onPick={() => setOpen(false)} /></div>
-            <div className="p-3"><DeviceCard /></div>
+            <div className="p-3"><DeviceCard /><LogoutButton /></div>
           </div>
         </div>
       )}
