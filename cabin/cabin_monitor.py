@@ -858,8 +858,10 @@ class ModelManager:
         return max(0.0, target - (time.time() - loop_started))
 
     def objects_due(self, frame_no):
-        every = OBJ.get("every", MOD["objects_every"]) * (2 if self.heat == "warm" else 1)
-        return self.mode == "ACTIVE" and self.heat != "hot" and obj_model is not None and frame_no % every == 0
+        # Objects keep running when hot (less often): the firmware already caps the Pi at ~85 C, and pausing
+        # them left the dashboard with no objects at all on a warm day.
+        every = OBJ.get("every", MOD["objects_every"]) * {"ok": 1, "warm": 2, "hot": 3}[self.heat]
+        return self.mode == "ACTIVE" and obj_model is not None and frame_no % every == 0
 
     def heavy_tasks(self, p):
         """Which heavy per-person models to run for this person now, and why others are skipped."""

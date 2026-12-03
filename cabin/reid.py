@@ -71,7 +71,10 @@ class ReID:
                         if not p["inside"] and p["samples"]), reverse=True)
         if self.log:
             self.log.info("re-id scores: %s", ", ".join(f"P{no}={s:.2f}" for s, no in cands[:4]) or "no one outside")
-        if cands and cands[0][0] >= self.match and (len(cands) == 1 or cands[0][0] - cands[1][0] >= self.margin):
+        # Accept the best match when it is clear of the runner-up, or strong on its own: two close candidates
+        # are usually the same person stored twice, and calling them "new" again only makes more duplicates.
+        if cands and cands[0][0] >= self.match and (len(cands) == 1 or cands[0][0] - cands[1][0] >= self.margin
+                                                    or cands[0][0] >= self.match + 0.05):
             no = cands[0][1]
             self._start(no, feats, now)
             return no, round(cands[0][0], 3), True
