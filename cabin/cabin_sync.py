@@ -12,6 +12,7 @@ Settings: ../camera-app/cloud.yaml (same Supabase project and device key), plus 
 Run:  python3 cabin_sync.py
 """
 import json
+import os
 import logging
 import time
 import urllib.error
@@ -27,8 +28,8 @@ import yaml
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s cabin-sync: %(message)s")
 log = logging.getLogger()
 
-HERE = Path(__file__).resolve().parent
-CFG_PATH = HERE.parent / "camera-app" / "cloud.yaml"
+HERE = Path(os.environ.get("CABIN_HOME") or Path(__file__).resolve().parent)   # CABIN_HOME = 2nd camera instance folder
+CFG_PATH = Path(os.environ.get("CLOUD_CFG") or HERE.parent / "camera-app" / "cloud.yaml")
 CFG = yaml.safe_load(CFG_PATH.read_text())
 RPC = CFG["supabase_url"].rstrip("/") + "/rest/v1/rpc/ingest"
 CABIN_URL = CFG.get("cabin_url", "http://localhost:8001/api/cabin")

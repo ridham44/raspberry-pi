@@ -68,11 +68,27 @@ export default function CamerasPage() {
       m[x.device_id] = { in_cabin: x.in_cabin, objects: Object.values(x.objects_now ?? {}).reduce((a, b) => a + b, 0), updated: new Date(x.updated_at).getTime() };
     setLive(m);
   }, [base]);
+  // poll fast while cameras are being switched on, so they show up as soon as the Pi has them running
+  const switching = applying !== null;
   useEffect(() => {
     poll();
-    const p = setInterval(poll, 5000), s = setInterval(() => setTick((k) => k + 1), 5000), n = setInterval(() => setNow(Date.now()), 1000);
+    const p = setInterval(poll, switching ? 1500 : 5000), s = setInterval(() => setTick((k) => k + 1), 5000), n = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(p); clearInterval(s); clearInterval(n); };
-  }, [poll]);
+  }, [poll, switching]);
+
+  // live numbers pushed by Realtime the moment the Pi sends them (the 5 s poll above is the fallback)
+  useEffect(() => {
+    const ids = CAMERAS.map((c) => c.id);
+    const ch = supabase.channel("cameras-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "live_cabin", filter: `device_id=in.(${ids.join(",")})` }, (msg) => {
+        const x = msg.new as { device_id?: string; in_cabin: number; objects_now: Record<string, number> | null; updated_at: string };
+        if (!x?.device_id) return;
+        setLive((m) => ({ ...m, [x.device_id as string]: { in_cabin: x.in_cabin, updated: new Date(x.updated_at).getTime(),
+          objects: Object.values(x.objects_now ?? {}).reduce((a, b) => a + b, 0) } }));
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, []);
 
   const aiNow = useMemo(() => (gw?.cams ?? []).filter((c) => c.ai).map((c) => c.key), [gw]);
   const chosen = sel ?? aiNow;

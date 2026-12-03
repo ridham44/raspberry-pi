@@ -34,7 +34,9 @@ import yaml
 import attributes as A
 import table_monitor as TM
 
-BASE = Path(__file__).resolve().parent
+T0 = time.time()                       # start-up timing (STARTUP lines in the log)
+
+BASE = Path(os.environ.get("CABIN_HOME") or Path(__file__).resolve().parent)   # CABIN_HOME = 2nd camera instance folder
 CFG = yaml.safe_load((BASE / "cabin.yaml").read_text())
 OVERRIDE = BASE / "settings_override.yaml"          # values changed from the dashboard (cabin.yaml untouched)
 if OVERRIDE.exists():
@@ -85,6 +87,12 @@ def try_load(name, fn):
 
 
 from ultralytics import YOLO  # noqa: E402  (required)
+import torch  # noqa: E402
+
+# Several camera slots share the Pi's 4 cores: 4 torch threads each makes them fight (each frame much slower).
+TORCH_THREADS = int(SCH.get("torch_threads", 2 if os.environ.get("CABIN_HOME") else 4))
+torch.set_num_threads(TORCH_THREADS)
+cv2.setNumThreads(1)
 
 pose_model = YOLO(str(BASE / MOD["pose"]), task="pose")
 obj_model = try_load("YOLO objects", lambda: YOLO(str(BASE / MOD["objects"]), task="detect"))
@@ -119,17 +127,37 @@ def load_movinet():
     return runner, labels, init, inputs["image"]["shape"]
 
 
-face_mp = try_load("MediaPipe Face", load_mp_face) if FEAT.get("face") else None
-gest_mp = try_load("MediaPipe Gesture", load_mp_gesture) if FEAT.get("gesture") else None
-movinet = try_load("MoViNet activity", load_movinet) if FEAT.get("movinet") else None
-ppe_model = try_load("PPE (SH17 YOLOv8n)", lambda: YOLO(str(BASE / MOD["ppe"]), task="detect")) \
-    if FEAT.get("ppe") and MOD.get("ppe") else None
-gender_model = try_load("Gender estimate (InsightFace genderage + GoogLeNet ensemble)", lambda: A.GenderNet(
-    BASE / MOD["gender"] if MOD.get("gender") else None,
-    BASE / MOD["gender_insight"] if MOD.get("gender_insight") else None)) \
-    if FEAT.get("gender") and (MOD.get("gender") or MOD.get("gender_insight")) else None
-seg_model = try_load("Clothing (SegFormer-B0)", lambda: A.Segformer(BASE / MOD["clothing"])) \
-    if FEAT.get("clothing") and MOD.get("clothing") else None
+# Optional models load in the background after the camera and person tracking are running, so people show up
+# on the dashboard ~30 s sooner; each feature switches on when its model is ready (all uses check for None).
+face_mp = gest_mp = movinet = ppe_model = gender_model = seg_model = None
+
+
+def load_optional():
+    global face_mp, gest_mp, movinet, ppe_model, gender_model, seg_model, HM
+    t = time.time()
+    if FEAT.get("face"):
+        face_mp = try_load("MediaPipe Face", load_mp_face)
+    if FEAT.get("gesture"):
+        gest_mp = try_load("MediaPipe Gesture", load_mp_gesture)
+    if FEAT.get("movinet"):
+        movinet = try_load("MoViNet activity", load_movinet)
+    if FEAT.get("ppe") and MOD.get("ppe"):
+        ppe_model = try_load("PPE (SH17 YOLOv8n)", lambda: YOLO(str(BASE / MOD["ppe"]), task="detect"))
+    if FEAT.get("gender") and (MOD.get("gender") or MOD.get("gender_insight")):
+        gender_model = try_load("Gender estimate (InsightFace genderage + GoogLeNet ensemble)", lambda: A.GenderNet(
+            BASE / MOD["gender"] if MOD.get("gender") else None,
+            BASE / MOD["gender_insight"] if MOD.get("gender_insight") else None))
+    if FEAT.get("clothing") and MOD.get("clothing"):
+        seg_model = try_load("Clothing (SegFormer-B0)", lambda: A.Segformer(BASE / MOD["clothing"]))
+    if TBL.get("eating_check", True):
+        try:
+            from eating import HandMouth
+            if (BASE / "models/face/face_detection_yunet_2023mar.onnx").exists():
+                HM = HandMouth(BASE / MOD["gesture"], BASE / "models/face/face_detection_yunet_2023mar.onnx")
+                log.info("[ok]  eating check (hands + face) loaded")
+        except Exception as e:
+            log.warning("[--]  eating check NOT available: %s", e)
+    log.info("STARTUP optional models ready (%.0fs in background)", time.time() - t)
 
 
 # ------------------------------------------------------------------ camera
@@ -342,15 +370,7 @@ def yoloe_model():
                 log.warning("[--]  YOLOE NOT available: %s", e)
     return yoloe_cache["model"]
 HM = None                              # hand-at-mouth check (MediaPipe hands + YuNet face) for eating
-hm_last = {}                           # person id -> (last check time, hand at mouth until)
-if TBL.get("eating_check", True):
-    try:
-        from eating import HandMouth
-        if (BASE / "models/face/face_detection_yunet_2023mar.onnx").exists():
-            HM = HandMouth(BASE / MOD["gesture"], BASE / "models/face/face_detection_yunet_2023mar.onnx")
-            log.info("[ok]  eating check (hands + face) loaded")
-    except Exception as e:
-        log.warning("[--]  eating check NOT available: %s", e)
+hm_last = {}                           # person id -> (last check time, hand at mouth until); HM loads in load_optional()
 IDM = None                             # identity manager (same person returning = same Person number)
 IDM_TRIED = False
 
@@ -642,7 +662,9 @@ def run_gesture(p, frame):
 
 
 def run_movinet(p, frame):
-    runner, labels, _, shape = movinet
+    runner, labels, init, shape = movinet
+    if p.mov_states is None:                        # person seen before MoViNet finished loading
+        p.mov_states = dict(init)
     c = crop(frame, p.box, 0.1)
     if c is None:
         return
@@ -1089,6 +1111,9 @@ def analysis_loop(cam):
         r = pose_model.track(frame, persist=True, tracker=str(BASE / "tracker.yaml"), imgsz=MOD["imgsz"],
                              conf=MOD["person_conf"], classes=[0], verbose=False)[0]
         timing("pose+track", (time.perf_counter() - t) * 1000)
+        if frame_no == 0:
+            log.info("STARTUP first frame analysed %.0fs after launch (%d people)", time.time() - T0,
+                     0 if r.boxes is None else len(r.boxes))
         seen = []
         if r.boxes is not None and r.boxes.id is not None:
             ids = r.boxes.id.int().tolist()
@@ -1553,6 +1578,8 @@ if __name__ == "__main__":
     cam = Camera()
     cam.start()
     threading.Thread(target=analysis_loop, args=(cam,), daemon=True).start()
+    threading.Thread(target=load_optional, daemon=True, name="load-optional").start()
     threading.Thread(target=inventory_loop, daemon=True, name="inventory").start()
+    log.info("STARTUP tracking started %.0fs after launch (torch threads: %d)", time.time() - T0, TORCH_THREADS)
     log.info("Cabin Monitor running: http://<pi-ip>:%d  (Ctrl+C to stop)", CFG["server"]["port"])
     app.run(host="0.0.0.0", port=int(CFG["server"]["port"]), threaded=True)
