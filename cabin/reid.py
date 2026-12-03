@@ -63,25 +63,33 @@ class ReID:
         return float(np.median(sims[:3])) if sims else 0.0
 
     # ---------------------------------------------------------------- decisions
-    def identify(self, feats, now=None):
-        """feats: samples of a newly seen track. Returns (person_no, score or None, is_return)."""
+    def identify(self, feats, now=None, visible=(), lost_match=0.60):
+        """feats: samples of a newly seen track; visible: person numbers whose track is in view right now.
+        Returns (person_no, score or None, how) with how = "new" | "returned" | "continued".
+        "continued": a person still marked inside whose track was just lost (hidden for a moment, or the
+        tracker gave them a new id at a low frame rate) - same visit, same number."""
         self._roll_day()
         now = now or time.time()
         cands = sorted(((self.score(feats, no), no) for no, p in self.people.items()
-                        if not p["inside"] and p["samples"]), reverse=True)
+                        if no not in visible and p["samples"]), reverse=True)
         if self.log:
-            self.log.info("re-id scores: %s", ", ".join(f"P{no}={s:.2f}" for s, no in cands[:4]) or "no one outside")
-        # Accept the best match when it is clear of the runner-up, or strong on its own: two close candidates
-        # are usually the same person stored twice, and calling them "new" again only makes more duplicates.
-        if cands and cands[0][0] >= self.match and (len(cands) == 1 or cands[0][0] - cands[1][0] >= self.margin
-                                                    or cands[0][0] >= self.match + 0.05):
-            no = cands[0][1]
-            self._start(no, feats, now)
-            return no, round(cands[0][0], 3), True
+            self.log.info("re-id scores: %s", ", ".join(f"P{no}{'*' if self.people[no]['inside'] else ''}={s:.2f}"
+                                                         for s, no in cands[:4]) or "no candidates")
+        if cands:
+            s, no = cands[0]
+            if self.people[no]["inside"] and s >= lost_match:  # lost track came back: keep the visit going
+                for f in feats:
+                    self.add_sample(no, f)
+                return no, round(s, 3), "continued"
+            # Accept the best match when it is clear of the runner-up, or strong on its own: two close candidates
+            # are usually the same person stored twice, and calling them "new" again only makes more duplicates.
+            if s >= self.match and (len(cands) == 1 or s - cands[1][0] >= self.margin or s >= self.match + 0.05):
+                self._start(no, feats, now)
+                return no, round(s, 3), "returned"
         no = max(self.people, default=0) + 1
         self.people[no] = {"samples": [], "sessions": [], "inside": False}
         self._start(no, feats, now)
-        return no, (round(cands[0][0], 3) if cands else None), False
+        return no, (round(cands[0][0], 3) if cands else None), "new"
 
     def add_sample(self, no, feat):
         """Keep the appearance up to date while the person is in view (e.g. took off a jacket)."""

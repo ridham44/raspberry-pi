@@ -47,7 +47,7 @@ REID = None
 _model = HERE / "models" / "reid" / "person_reid_youtu_2021nov.onnx"
 if _model.exists():
     from reid import ReID
-    REID = ReID(_model, HERE / "reid_data", match=float(CFG.get("reid_match", 0.70)),
+    REID = ReID(_model, HERE / "reid_data", match=float(CFG.get("reid_match", 0.65)),
                 margin=float(CFG.get("reid_margin", 0.05)), log=log)
     log.info("re-identification on (%d people known today)", len(REID.people))
 else:
@@ -137,12 +137,21 @@ def fetch_crop(pid):
         return None
 
 
-def assign(pid, st, t):
-    """Decide who this track is: a returning person of today, or a new one."""
-    no, score, back = REID.identify(st["feats"], st["first"])
+def assign(pid, st, t, cur):
+    """Decide who this track is: someone whose track was just lost, a returning person of today, or a new one."""
+    visible = {s["no"] for p2, s in people_seen.items() if p2 in cur and p2 != pid and s["no"] is not None}
+    no, score, how = REID.identify(st["feats"], st["first"], visible, float(CFG.get("reid_lost_match", 0.60)))
     st["no"] = no
-    log.info("track #%s -> Person %s (%s, score %s)", pid, no, "RETURNED" if back else "new", score)
-    put({"type": "person_in", "person_id": pid, "person_no": no, "match_score": score,
+    log.info("track #%s -> Person %s (%s, score %s)", pid, no, how.upper() if how != "new" else how, score)
+    if how == "continued":
+        lost = [p2 for p2, s in people_seen.items() if p2 != pid and s["no"] == no and p2 not in cur]
+        if lost:                                   # same visit: take over the lost track's visit, no new "in"
+            old = people_seen[lost[0]]
+            st["vid"], st["first"] = old["vid"], old["first"]
+            for p2 in lost:
+                del people_seen[p2]
+            return
+    put({"type": "person_in", "person_id": st["vid"], "person_no": no, "match_score": score,
          "ts": now_iso(st["first"])})
 
 
@@ -164,7 +173,7 @@ def step(data, t):
         st = people_seen.get(pid)
         if st is None:
             st = people_seen[pid] = {"first": t, "last": t, "card": person_card(p), "no": None,
-                                     "feats": [], "fetched": 0.0}
+                                     "feats": [], "fetched": 0.0, "vid": pid}   # vid: track id of the visit row
             log.info("track #%s in view", pid)
             if REID is None:
                 put({"type": "person_in", "person_id": pid, "ts": now_iso(t)})
@@ -182,19 +191,21 @@ def step(data, t):
                 if f is not None:
                     st["feats"].append(f)
             if st["feats"] and (len(st["feats"]) >= REID_SAMPLES or t - st["first"] >= REID_WAIT):
-                assign(pid, st, t)
+                assign(pid, st, t, cur)
         elif t - st["fetched"] >= 30:              # keep appearance up to date
             st["fetched"] = t
             REID.add_sample(st["no"], REID.features(fetch_crop(pid)))
     for pid, st in list(people_seen.items()):
+        if pid not in people_seen:                  # merged into another track by assign() above
+            continue
         if pid not in cur and t - st["last"] > PERSON_GRACE:
             if REID is not None and st["no"] is None:
                 if not st["feats"]:                 # never got a usable photo: ignore this track
                     del people_seen[pid]
                     continue
-                assign(pid, st, t)
+                assign(pid, st, t, cur)
             c = st["card"]
-            msg = {"type": "person_out", "person_id": pid, "ts": now_iso(st["last"]), "doing": c.get("doing"),
+            msg = {"type": "person_out", "person_id": st["vid"], "ts": now_iso(st["last"]), "doing": c.get("doing"),
                    "attention": c.get("attention"), "gender": c.get("gender_estimate"),
                    "ppe": c.get("ppe"), "clothing": c.get("clothing")}
             if REID is not None:
