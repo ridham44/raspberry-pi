@@ -1,0 +1,8 @@
+# ByteTrack settings for 2-5 analysed frames per second (people sit still for minutes).
+tracker_type: bytetrack
+track_high_thresh: 0.35
+track_low_thresh: 0.1
+new_track_thresh: 0.45
+track_buffer: 90          # frames a lost person is remembered (~30 s at 3 fps)
+match_thresh: 0.85        # looser box matching: at low fps people move more between frames
+fuse_score: true

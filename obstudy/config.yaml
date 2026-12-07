@@ -1,0 +1,42 @@
+# Team Behaviour Analytics - settings. Secrets (camera password, database, OpenRouter) go in .env, never here.
+
+camera:
+  # source: a webcam index (0), a video file path, or an RTSP url. ${NAME} is filled in from .env.
+  source: ${CAMERA_URL}          # e.g. CAMERA_URL=rtsp://user:pass@192.168.0.240:554/cam/realmonitor?channel=1&subtype=1
+  file_loop: true                # video files: start again at the end (live preview / tuning)
+  file_realtime: true            # video files: play at their own speed (false = as fast as analysis allows)
+  reconnect_s: 5                 # wait between reconnect attempts when a camera drops
+  width: 0                       # 0 = keep the camera's size; else resize frames to width x height
+  height: 0
+
+vision:
+  backend: auto                  # auto | pytorch | onnx | openvino   (auto: CUDA if present, else OpenVINO, else PyTorch CPU)
+  pose_model: models/yolo11n-pose_office.pt   # main model: people, 17 body points, tracking
+  object_model: models/yolo11n_office.pt      # laptops, monitors, keyboards, phones (COCO classes)
+  imgsz: 640
+  person_conf: 0.35
+  object_conf: 0.30
+  objects_every: 3               # run the object model every N analysed frames (objects barely move)
+  target_fps: 3                  # analyse at most this many frames per second; extra frames are skipped
+  tracker: vision/bytetrack.yaml
+  threads: 0                     # CPU threads for inference; 0 = automatic
+
+objects:                         # COCO class -> name used by the behaviour rules (phase 2)
+  laptop: laptop
+  tv: monitor
+  keyboard: keyboard
+  mouse: mouse
+  cell phone: phone
+
+features:
+  phone_use: false               # phones are small at CCTV distance: off until replay shows it works
+
+ui:
+  host: 127.0.0.1                # local only: the preview is never served to the network or recorded
+  port: 8080
+  privacy_blur: true             # blur heads in the preview (default on)
+  preview_quality: 70            # JPEG quality of the live preview
+
+logging:
+  file: logs/obstudy.log
+  level: INFO

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Behaviour Analytics · Live</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --fg:#1b1f24; --muted:#5d6670; --line:#e1e4e8; --accent:#2f6fde; --rec:#d2372c; --ok:#1f8a4c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --panel:#1a1e24; --fg:#e8eaed; --muted:#9aa3ad; --line:#2a3038; --accent:#6c9cff; --rec:#ff6b5e; --ok:#4cc38a; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; margin:0; flex:1; min-width:200px; }
+  .rec { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:8px; font-weight:600; background:color-mix(in srgb, var(--rec) 12%, transparent); color:var(--rec); }
+  .rec .dot { width:10px; height:10px; border-radius:50%; background:var(--rec); animation:pulse 1.4s infinite; }
+  .rec.paused { background:color-mix(in srgb, var(--muted) 15%, transparent); color:var(--muted); }
+  .rec.paused .dot { background:var(--muted); animation:none; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  button { font:inherit; padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; padding:16px; max-width:1400px; margin:0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .video { background:#000; aspect-ratio:16/10; display:grid; place-items:center; }
+  .video img { width:100%; height:100%; object-fit:contain; }
+  .bar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 12px; color:var(--muted); font-size:13px; }
+  .bar label { display:inline-flex; gap:6px; align-items:center; cursor:pointer; color:var(--fg); }
+  .side { padding:14px; display:grid; gap:12px; align-content:start; }
+  .stat .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .stat .v { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .stat .v.small { font-size:14px; font-weight:500; }
+  .note { font-size:12px; color:var(--muted); border-top:1px solid var(--line); padding-top:10px; }
+  .err { color:var(--rec); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Team Behaviour Analytics · Live</h1>
+  <span id="rec" class="rec"><span class="dot"></span><span id="recText">Analysis running</span></span>
+  <button id="pause" class="primary">Pause</button>
+</header>
+<main>
+  <section class="card">
+    <div class="video"><img id="feed" src="/video.mjpg" alt="Live camera preview with people and objects marked"></div>
+    <div class="bar">
+      <label><input type="checkbox" id="blur"> Privacy blur (heads)</label>
+      <span>Preview is local to this PC and never recorded.</span>
+    </div>
+  </section>
+  <aside class="card side">
+    <div class="stat"><div class="k">People in view</div><div class="v" id="people">–</div></div>
+    <div class="stat"><div class="k">Analysis speed</div><div class="v" id="fps">–</div></div>
+    <div class="stat"><div class="k">Running on</div><div class="v small" id="device">–</div></div>
+    <div class="stat"><div class="k">Camera</div><div class="v small" id="camera">–</div></div>
+    <div class="stat"><div class="k">Objects in view</div><div class="v small" id="objects">–</div></div>
+    <div class="stat"><div class="k">This app</div><div class="v small" id="proc">–</div></div>
+    <p class="note">Phase 1: people are detected and tracked (T = temporary track number). No events or data are stored yet.</p>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let paused = false;
+async function post(url) { try { await fetch(url, { method: "POST" }); } catch (e) {} refresh(); }
+$("pause").onclick = () => post(paused ? "/api/resume" : "/api/pause");
+$("blur").onchange = (e) => post("/api/blur/" + (e.target.checked ? 1 : 0));
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/status", { cache: "no-store" })).json();
+    paused = s.paused;
+    $("rec").classList.toggle("paused", paused);
+    $("recText").textContent = paused ? "Paused - nothing analysed" : (s.stores_data ? "Recording behaviour data" : "Analysis running (nothing stored yet)");
+    $("pause").textContent = paused ? "Resume" : "Pause";
+    $("blur").checked = s.blur;
+    $("people").textContent = paused ? "–" : s.people_now;
+    const t = s.timings_ms || {};
+    $("fps").textContent = paused ? "–" : `${s.analysis_fps} fps`;
+    $("fps").title = `pose+track ${t.pose_track_ms ?? "–"} ms, objects ${t.objects_ms ?? "–"} ms`;
+    $("device").textContent = s.device;
+    const c = s.camera;
+    $("camera").innerHTML = `${c.kind}: ${c.source}<br>` + (c.error ? `<span class="err">${c.error}</span>` : c.connected ? `connected, ${c.camera_fps} fps` : (c.ended ? "file ended" : "connecting…"));
+    $("objects").textContent = s.objects_now.length ? s.objects_now.join(", ") : "none";
+    $("proc").textContent = `CPU ${s.cpu_percent}% · RAM ${s.ram_mb} MB`;
+  } catch (e) { $("recText").textContent = "App not responding"; }
+}
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>

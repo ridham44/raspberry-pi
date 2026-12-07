@@ -1,0 +1,12 @@
+ultralytics==8.4.219
+opencv-python>=4.9
+numpy
+pyyaml
+python-dotenv
+psutil
+fastapi
+uvicorn[standard]
+openvino            # fast CPU inference (Intel); optional on NVIDIA machines
+onnx
+onnxruntime
+# NVIDIA GPU: install the CUDA build of torch first, see README
