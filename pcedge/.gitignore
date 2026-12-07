@@ -1,0 +1,7 @@
+secrets.json
+nvr.yaml
+slots/
+bin/
+*.log
+tunnel-url.txt
+ai_selection.json

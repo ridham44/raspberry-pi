@@ -42,6 +42,8 @@ PENDING = HERE / "sync_pending.jsonl"
 CABIN_BASE = CABIN_URL.rsplit("/api/", 1)[0]
 REID_SAMPLES = int(CFG.get("reid_samples", 4))      # photos collected before deciding who it is
 REID_WAIT = float(CFG.get("reid_wait_seconds", 10))  # ...or decide after this long with what we have
+REID_MIN_SEEN = float(CFG.get("reid_min_seen_seconds", 8))  # a track gets a Person number only after this long in
+REID_MIN_POLLS = int(CFG.get("reid_min_polls", 3))          # view (seen in this many polls): flickers get none
 
 REID = None
 _model = HERE / "models" / "reid" / "person_reid_youtu_2021nov.onnx"
@@ -177,7 +179,7 @@ def step(data, t):
             log.info("track #%s in view", pid)
             if REID is None:
                 put({"type": "person_in", "person_id": pid, "ts": now_iso(t)})
-        st.update(last=t, card=person_card(p))
+        st.update(last=t, card=person_card(p), polls=st.get("polls", 0) + 1)
         if REID is None:
             continue
         if p.get("person_no") is not None:         # Cabin Monitor identified this person: use its number
@@ -190,7 +192,8 @@ def step(data, t):
                 f = REID.features(fetch_crop(pid))
                 if f is not None:
                     st["feats"].append(f)
-            if st["feats"] and (len(st["feats"]) >= REID_SAMPLES or t - st["first"] >= REID_WAIT):
+            steady = t - st["first"] >= REID_MIN_SEEN and st["polls"] >= REID_MIN_POLLS
+            if st["feats"] and steady and (len(st["feats"]) >= REID_SAMPLES or t - st["first"] >= REID_WAIT):
                 assign(pid, st, t, cur)
         elif t - st["fetched"] >= 30:              # keep appearance up to date
             st["fetched"] = t
@@ -199,11 +202,9 @@ def step(data, t):
         if pid not in people_seen:                  # merged into another track by assign() above
             continue
         if pid not in cur and t - st["last"] > PERSON_GRACE:
-            if REID is not None and st["no"] is None:
-                if not st["feats"]:                 # never got a usable photo: ignore this track
-                    del people_seen[pid]
-                    continue
-                assign(pid, st, t, cur)
+            if REID is not None and st["no"] is None:  # gone before it was steady: a flicker, give it no number
+                del people_seen[pid]
+                continue
             c = st["card"]
             msg = {"type": "person_out", "person_id": st["vid"], "ts": now_iso(st["last"]), "doing": c.get("doing"),
                    "attention": c.get("attention"), "gender": c.get("gender_estimate"),

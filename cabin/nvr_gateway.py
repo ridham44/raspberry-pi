@@ -11,10 +11,15 @@
 
 Settings: ../camera-app/nvr.yaml (chmod 600: NVR login, device keys).
 """
+import atexit
 import json
 import logging
+import os
+import shutil
 import ssl
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -29,11 +34,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s nvr-ga
 log = logging.getLogger()
 
 HERE = Path(__file__).resolve().parent
-CFG = yaml.safe_load((HERE.parent / "camera-app" / "nvr.yaml").read_text())
+CFG = yaml.safe_load(Path(os.environ.get("NVR_CFG") or HERE.parent / "camera-app" / "nvr.yaml").read_text())
 CAMS = CFG["cameras"]                      # list of {key, name, device, snapshot, port, units:[...]}
 BY_KEY = {c["key"]: c for c in CAMS}
 MAX_AI = int(CFG.get("max_ai", 4))
-SEL_FILE = HERE / "ai_selection.json"
+SEL_FILE = Path(CFG.get("selection_file") or HERE / "ai_selection.json")
 SNAP_W = int(CFG.get("snapshot_width", 640))
 SNAP_EVERY = float(CFG.get("snapshot_every_s", 5))
 
@@ -81,8 +86,74 @@ def snapshot_loop(worker, n_workers):
 
 
 # ------------------------------------------------------------------ AI selection (start/stop Cabin Monitor services)
+# Raspberry Pi: each camera's Cabin Monitor + sync are systemd units. Windows / no systemd ("process" mode):
+# the gateway runs them itself as child processes, named like the units (cabin-slot@ch08, cabin-slot-sync@ch08),
+# from the slot folder <slots_dir>/<key> (cabin.yaml, cloud.yaml, camera.secret).
+MODE = CFG.get("units_mode") or ("systemd" if shutil.which("systemctl") else "process")
+SLOTS_DIR = Path(CFG.get("slots_dir") or HERE.parent / "slots")
+PY = CFG.get("python") or sys.executable
+PROCS = {}                                   # unit name -> Popen (process mode)
+
+
+def _unit_cmd(u):
+    kind, _, key = u.partition("@")
+    slot = SLOTS_DIR / key
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "CABIN_HOME": str(slot), "CLOUD_CFG": str(slot / "cloud.yaml")}
+    script = {"cabin-slot": "cabin_monitor.py", "cabin-slot-sync": "cabin_sync.py"}.get(kind)
+    if script is None or not slot.is_dir():
+        return None
+    return [PY, str(HERE / script)], env, slot, slot / ("run.log" if kind == "cabin-slot" else "sync.log")
+
+
 def unit_active(u):
-    return subprocess.run(["systemctl", "is-active", "--quiet", u]).returncode == 0
+    if MODE == "systemd":
+        return subprocess.run(["systemctl", "is-active", "--quiet", u]).returncode == 0
+    p = PROCS.get(u)
+    return p is not None and p.poll() is None
+
+
+def unit_start(u):
+    if MODE == "systemd":
+        subprocess.run(["sudo", "-n", "systemctl", "start", u], check=False); return
+    if unit_active(u):
+        return
+    spec = _unit_cmd(u)
+    if spec is None:
+        log.warning("cannot start %s: no slot folder %s", u, SLOTS_DIR / u.partition("@")[2]); return
+    cmd, env, cwd, logf = spec
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    PROCS[u] = subprocess.Popen(cmd, env=env, cwd=cwd, stdout=open(logf, "ab"), stderr=subprocess.STDOUT,
+                                creationflags=flags)
+    log.info("started %s (pid %d)", u, PROCS[u].pid)
+
+
+def unit_stop(u):
+    if MODE == "systemd":
+        subprocess.run(["sudo", "-n", "systemctl", "stop", u], check=False); return
+    p = PROCS.pop(u, None)
+    if p is not None and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        log.info("stopped %s", u)
+
+
+def _restart_crashed():                     # process mode: like systemd Restart=on-failure
+    while True:
+        time.sleep(10)
+        for u, p in list(PROCS.items()):
+            if p.poll() not in (None, 0):
+                log.warning("%s exited with code %s, restarting", u, p.returncode)
+                PROCS.pop(u, None)
+                unit_start(u)
+
+
+@atexit.register
+def _stop_all():
+    for u in list(PROCS):
+        unit_stop(u)
 
 
 def ai_state():
@@ -90,9 +161,13 @@ def ai_state():
 
 
 def mem_available_mb():
-    for ln in open("/proc/meminfo"):
-        if ln.startswith("MemAvailable:"):
-            return int(ln.split()[1]) // 1024
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available // 2**20)
+    except ImportError:
+        for ln in open("/proc/meminfo"):
+            if ln.startswith("MemAvailable:"):
+                return int(ln.split()[1]) // 1024
     return 0
 
 
@@ -105,7 +180,7 @@ def apply_selection(keys):
         for c in CAMS:                                           # stop first, frees memory for the new ones
             if c.get("units") and c["key"] not in keys:
                 for u in reversed(c["units"]):
-                    subprocess.run(["sudo", "-n", "systemctl", "stop", u], check=False)
+                    unit_stop(u)
         started, skipped = [], []
         for k in keys:
             c = BY_KEY[k]
@@ -114,7 +189,7 @@ def apply_selection(keys):
             if mem_available_mb() < int(CFG.get("min_free_mb", 700)):
                 skipped.append(k); log.warning("not starting AI on %s: low memory", k); continue
             for u in c["units"]:
-                subprocess.run(["sudo", "-n", "systemctl", "start", u], check=False)
+                unit_start(u)
             started.append(k)
             time.sleep(8)                                        # let it load its models before the next one
         SEL_FILE.write_text(json.dumps({"cams": started, "at": time.time()}))
@@ -144,9 +219,12 @@ def command_loop():
             elif cmd:
                 rpc("finish_command", {"p_id": cmd["id"], "p_status": "failed", "p_result": {"error": "unknown command"}})
             if time.time() - last_hb > 20:
-                hb = {"type": "heartbeat", "source": "nvr-gateway", "fps": None, "cpu_temp": cpu_temp(), "error": None}
+                # source tells the website which machine runs the AI: "nvr-gateway" = Pi, "nvr-gateway-pc" = PC
+                host = CFG.get("host_kind") or ("pc" if MODE == "process" else "pi")
+                hb = {"type": "heartbeat", "source": "nvr-gateway" + ("-pc" if host == "pc" else ""), "fps": None,
+                      "cpu_temp": cpu_temp(), "error": None}
                 try:
-                    u = Path(CFG.get("video_url_file", "/tmp/tunnel-url-nvr")).read_text().strip()
+                    u = Path(CFG.get("video_url_file") or Path(tempfile.gettempdir()) / "tunnel-url-nvr").read_text().strip()
                     if u:
                         hb["video_url"] = u
                 except FileNotFoundError:
@@ -231,9 +309,15 @@ def main():
     for i in range(n):
         threading.Thread(target=snapshot_loop, args=(i, n), daemon=True).start()
     threading.Thread(target=command_loop, daemon=True).start()
+    if MODE == "process":
+        threading.Thread(target=_restart_crashed, daemon=True).start()
     port = int(CFG.get("port", 8003))
-    log.info("NVR gateway on :%d, %d cameras, AI max %d", port, len(CAMS), MAX_AI)
-    ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()
+    host = CFG.get("host", "0.0.0.0")                        # PC: 127.0.0.1 (only the tunnel connects)
+    log.info("NVR gateway on %s:%d, %d cameras, AI max %d, units: %s", host, port, len(CAMS), MAX_AI, MODE)
+    try:
+        ThreadingHTTPServer((host, port), H).serve_forever()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

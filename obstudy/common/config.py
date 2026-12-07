@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def load_env():
     try:
         from dotenv import load_dotenv
-        load_dotenv(ROOT / ".env")
+        load_dotenv(ROOT / ".env")            # obstudy/.env first (optional), then the project .env with all keys
+        load_dotenv(ROOT.parent / ".env")
     except ImportError:                       # python-dotenv missing: plain environment variables still work
         pass
 
