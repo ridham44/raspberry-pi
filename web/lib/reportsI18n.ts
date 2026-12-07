@@ -35,6 +35,10 @@ const en = {
   newReady: "New AI report ready", slow: "The report is taking longer than usual", pcRunning: "Is the PC running?",
   askFail: "Could not ask for a report", generating: "Generating report…", takes: "This takes about 20–60 seconds.",
   noAnswer: "No answer yet", tryAgain: "Is the PC running? Try again in a minute.", sendFail: "Could not send the question",
+  dash: "Office dashboard", gm: "Good morning", ga: "Good afternoon", ge: "Good evening",
+  latest: "Latest AI insight", readFull: "Read full report", live: "Live", takeaways: "Key takeaways",
+  todaySection: "Today's activity", archive: "All reports", noInsight: "The first AI report of the day appears here.",
+  you: "You", earlier: "Earlier questions", nowLbl: "now", ofPeople: "of people seen", more: "Show more", less: "Show less",
 };
 
 const gu: typeof en = {
@@ -71,6 +75,10 @@ const gu: typeof en = {
   newReady: "નવો AI અહેવાલ તૈયાર છે", slow: "અહેવાલમાં સામાન્ય કરતાં વધુ સમય લાગી રહ્યો છે", pcRunning: "શું PC ચાલુ છે?",
   askFail: "અહેવાલ માટે વિનંતી મોકલી શકાઈ નહીં", generating: "અહેવાલ બની રહ્યો છે…", takes: "આમાં લગભગ 20–60 સેકન્ડ લાગે છે.",
   noAnswer: "હજી જવાબ નથી", tryAgain: "શું PC ચાલુ છે? એક મિનિટ પછી ફરી પ્રયાસ કરો.", sendFail: "પ્રશ્ન મોકલી શકાયો નહીં",
+  dash: "ઓફિસ ડેશબોર્ડ", gm: "સુપ્રભાત", ga: "શુભ બપોર", ge: "શુભ સાંજ",
+  latest: "તાજેતરનું AI તારણ", readFull: "પૂરો અહેવાલ વાંચો", live: "લાઇવ", takeaways: "મુખ્ય મુદ્દા",
+  todaySection: "આજની પ્રવૃત્તિ", archive: "બધા અહેવાલો", noInsight: "દિવસનો પહેલો AI અહેવાલ અહીં દેખાશે.",
+  you: "તમે", earlier: "અગાઉના પ્રશ્નો", nowLbl: "હમણાં", ofPeople: "દેખાયેલા લોકોમાંથી", more: "વધુ બતાવો", less: "ઓછું બતાવો",
 };
 
 export const STR = { en, gu };

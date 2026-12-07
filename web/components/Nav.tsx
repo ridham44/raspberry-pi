@@ -8,10 +8,10 @@ import Icon, { type IconName } from "@/components/ui/Icon";
 import { StatusDot } from "@/components/ui/Badge";
 
 const links: { href: string; label: string; icon: IconName; hint: string }[] = [
+  { href: "/", label: "Dashboard", icon: "spark", hint: "Team behaviour, AI reports and Ask the AI" },
   { href: "/cameras", label: "All cameras", icon: "grid", hint: "Every camera side by side" },
   { href: "/live-pi", label: "Live Pi", icon: "cpu", hint: "AI output from the Raspberry Pi" },
   { href: "/live-pc", label: "Live PC", icon: "cpu", hint: "AI output from the office PC" },
-  { href: "/reports", label: "AI reports", icon: "file", hint: "Team behaviour reports written by AI" },
   { href: "/table", label: "Table", icon: "utensils", hint: "Smart table monitoring" },
   { href: "/heatmap", label: "Heatmap", icon: "flame", hint: "Where people spend time" },
   { href: "/visits", label: "Visits", icon: "door", hint: "Every visit, by day" },

@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
+import Dashboard from "@/components/dashboard/Dashboard";
 
-// The old "Live overview" page was removed; the home address opens All cameras.
+// Home: the office dashboard (team behaviour today, AI reports, Ask the AI).
 export default function Home() {
-  redirect("/cameras");
+  return <Dashboard />;
 }

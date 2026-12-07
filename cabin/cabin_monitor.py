@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -396,7 +397,26 @@ def load_identity():
         return None
     try:
         from identity import IdentityManager
-        IDM = IdentityManager(BASE, BASE / "identity_data", match=float(TBL.get("id_match", 0.70)), log=log)
+        # cameras on one room ("Development", "Development (view 2)") share one list of people, so each
+        # person has one number in the room; on the PC the slots sit side by side, so the list lives next to them
+        room = re.sub(r"\s*\(view \d+\)\s*$", "", str(CFG.get("camera_name") or "room")).strip() or "room"
+        shared = Path(os.environ.get("ID_SHARED_DIR") or (BASE.parent / "_identity" if os.environ.get("CABIN_HOME")
+                                                         else BASE / "identity_data")) / re.sub(r"[^\w-]+", "_", room)
+        # desks seen by several cameras of the room (pcedge/view_pairs.yaml): links one person across views
+        seats = None
+        for f in (BASE / "view_pairs.yaml", BASE.parent.parent / "view_pairs.yaml"):
+            if f.exists():
+                try:
+                    y = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                    if str(y.get("room", room)) == room and any(BASE.name in d for d in y.get("seats", [])):
+                        seats = y
+                        break
+                except Exception as e:
+                    log.warning("view_pairs.yaml not read: %s", e)
+        IDM = IdentityManager(BASE, BASE / "identity_data", match=float(TBL.get("id_match", 0.70)), log=log,
+                              shared_dir=shared, cam=BASE.name, roster_max=int(TBL.get("id_roster_max", 15)), seats=seats)
+        log.info("[ok]  identity list shared by room '%s' (%s)%s", room, shared,
+                 f", {len(seats['seats'])} desks linked across cameras" if seats else "")
         log.info("[ok]  identity (re-ID body+clothes%s, gender check) loaded", ", face" if IDM.face else "")
     except Exception as e:
         log.warning("[--]  identity NOT available: %s", e)
@@ -1084,7 +1104,7 @@ def identity_step(frame, now, seen):
         todo = [(pid, list(people[pid].box), A.gender_summary(people[pid].gender_votes, GEN) if gender_model else None)
                 for pid in seen if pid in people]
     for pid, box, g in todo:
-        IDM.observe(pid, crop(frame, box, 0.08), now, gender=g, box=box)
+        IDM.observe(pid, crop(frame, box, 0.08), now, gender=g, box=box, frame_wh=(frame.shape[1], frame.shape[0]))
     for tid in [tid for tid, st in IDM.tracks.items() if now - st["last"] > RULES["forget_after"]]:
         IDM.track_lost(tid, now)
     timing("identity", (time.perf_counter() - t0) * 1000)

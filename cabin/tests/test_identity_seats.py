@@ -114,7 +114,7 @@ def feed(idm, tid, colours, t0, seed0, gender=None, n=5):
 
 
 with tempfile.TemporaryDirectory() as d:
-    idm = IdentityManager(HERE, d)
+    idm = IdentityManager(HERE, d, min_age_s=0)
     t = feed(idm, 1, RED_BLUE, 0, 10)
     a = idm.person_no(1)
     idm.track_lost(1, t)
@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory() as d:
     idm.track_lost(3, t); idm.track_lost(4, t)
 
 with tempfile.TemporaryDirectory() as d:                    # gender cross-check
-    idm = IdentityManager(HERE, d)
+    idm = IdentityManager(HERE, d, min_age_s=0)
     t = feed(idm, 1, RED_BLUE, 0, 10, gender={"label": "Male", "conf": 0.9})
     a = idm.person_no(1); idm.track_lost(1, t)
     t = feed(idm, 2, RED_BLUE, t + 60, 50, gender={"label": "Female", "conf": 0.9})
@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory() as d:                    # gender cross-check
           (idm.person_no(2), a, idm.similarity(idm.tracks[2], a)))
 
 with tempfile.TemporaryDirectory() as d:                    # face rules with synthetic embeddings
-    idm = IdentityManager(HERE, d)
+    idm = IdentityManager(HERE, d, min_age_s=0)
     t = feed(idm, 1, RED_BLUE, 0, 10)
     a = idm.person_no(1); idm.track_lost(1, t)
     v = np.random.default_rng(3).normal(size=128).astype(np.float32); v /= np.linalg.norm(v)
@@ -166,7 +166,7 @@ with tempfile.TemporaryDirectory() as d:                    # face rules with sy
 
 
 with tempfile.TemporaryDirectory() as d:                    # left 22 s ago, old track not cleared yet -> still matched
-    idm = IdentityManager(HERE, d)
+    idm = IdentityManager(HERE, d, min_age_s=0)
     t = feed(idm, 1, RED_BLUE, 0, 10)
     a = idm.person_no(1)                                    # NOTE: no track_lost() - like a track kept for 30 s
     t = feed(idm, 2, RED_BLUE, t + 22, 60)

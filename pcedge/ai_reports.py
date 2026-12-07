@@ -336,7 +336,9 @@ ASK_SYSTEM = """You answer questions about an office team's behaviour, using ONL
   misread, one person can get more than one Person number).
 - Never guess identities or names. Person numbers are anonymous labels per camera, reset every day.
 {person_rule}
-- Keep it short: a direct answer first, then at most 5 bullets of supporting numbers, then one line on limits.
+- BE BRIEF: at most 70 words in total. One direct sentence that answers, then at most 3 short bullets with the
+  key numbers. No headings, no long explanations. Add a limits note only if essential, in under 12 words.
+- If individual questions are switched off, say so in ONE short clause, then give the team-level answer.
 Write Markdown."""
 RULE_TEAM = ("- Individual questions (one person's time, who worked most, rankings) are switched off by the "
              "organisation's privacy settings. Say that politely and answer the team/room-level version instead.")

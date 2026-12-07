@@ -12,7 +12,7 @@ cloud = yaml.safe_load((R / "camera-app" / "cloud.yaml").read_text())
 light = yaml.safe_load((R / "cabin_picam" / "cabin.yaml").read_text())       # light feature set already tuned
 NVR = "192.168.0.200"
 NAMES = {1: "Staircase", 2: "Operation", 3: "Hall 2", 4: "Hall 1", 5: "Main entry", 6: "Server room", 7: "Conference",
-         9: "Kitchen", 8: "Development", 10: "Corridor", 11: "Work desks"}
+         9: "Kitchen", 8: "Development", 10: "Corridor", 11: "Development (view 2)"}
 
 
 def write_secret(p, text):

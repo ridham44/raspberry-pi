@@ -1,0 +1,14 @@
+# Desk positions seen by BOTH Development cameras: where the centre of a seated person's box is, as a
+# fraction of the picture (x from the left, y from the top). Lets the two cameras give one person one number.
+# Measured from snapshot pairs on 07 Dec 2026. Add a desk: note a seated person's box centre in each view.
+room: Development
+radius: 0.5            # a person belongs to a desk within this many body heights
+seats:
+  - {id: D1, ch08: [0.803, 0.508], ch11: [0.228, 0.459]}   # grey-hoodie seat, middle of the long desk (near ch08's right)
+  - {id: D2, ch08: [0.627, 0.247], ch11: [0.439, 0.187]}   # checked-shirt seat, far end of the centre desk
+  - {id: D3, ch08: [0.73, 0.36], ch11: [0.759, 0.377]}   # right desk row, middle (green-shirt seat)
+  - {id: D4, ch08: [0.893, 0.524], ch11: [0.47, 0.88]}   # seat right under ch11 (near ch11, far right for ch08)
+  - {id: D5, ch08: [0.247, 0.797], ch11: [0.096, 0.223]}   # left wall seat right under ch08
+  - {id: D6, ch08: [0.556, 0.52], ch11: [0.195, 0.191]}   # centre desk, near side (black-shirt seat)
+  - {id: D7, ch08: [0.423, 0.304], ch11: [0.296, 0.096]}   # centre desk, maroon-polo seat
+  - {id: D8, ch08: [0.658, 0.19], ch11: [0.798, 0.179]}   # far end by the purple wall
