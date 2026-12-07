@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from "next/server";
+import { adminClient } from "@/lib/server";
+
+export const dynamic = "force-dynamic";
+const BUCKET = "ai-reports";
+
+async function readJson(path: string) {
+  const { data, error } = await adminClient().storage.from(BUCKET).download(path);
+  if (error || !data) return null;
+  try { return JSON.parse(await data.text()); } catch { return null; }
+}
+
+// GET /api/ai-reports            -> {reports: [...index], status, pending}
+// GET /api/ai-reports?id=<id>    -> the full report
+export async function GET(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get("id");
+  if (id) {
+    if (!/^[\w-]{6,40}$/.test(id)) return NextResponse.json({ error: "bad id" }, { status: 400 });
+    const rep = await readJson(`reports/${id}.json`);
+    return rep ? NextResponse.json(rep) : NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+  const [index, status, pending] = await Promise.all([
+    readJson("index.json"), readJson("status.json"),
+    adminClient().storage.from(BUCKET).list("requests", { limit: 20 }).then((r) => (r.data ?? []).filter((o) => o.name.endsWith(".json")).length),
+  ]);
+  return NextResponse.json({ reports: index ?? [], status, pending });
+}
+
+// POST /api/ai-reports {"window": "30m" | "today"} -> asks the PC to generate a report now
+export async function POST(req: NextRequest) {
+  const b = await req.json().catch(() => ({}));
+  const window = b?.window === "today" ? "today" : "30m";
+  const name = `requests/${Date.now()}.json`;
+  const { error } = await adminClient().storage.from(BUCKET)
+    .upload(name, JSON.stringify({ window, at: new Date().toISOString() }), { contentType: "application/json", upsert: true });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, window });
+}

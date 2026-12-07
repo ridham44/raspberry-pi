@@ -12,6 +12,7 @@ const links: { href: string; label: string; icon: IconName; hint: string }[] = [
   { href: "/", label: "Live", icon: "activity", hint: "People, objects and activity" },
   { href: "/live-pi", label: "Live Pi", icon: "cpu", hint: "AI output from the Raspberry Pi" },
   { href: "/live-pc", label: "Live PC", icon: "cpu", hint: "AI output from the office PC" },
+  { href: "/reports", label: "AI reports", icon: "file", hint: "Team behaviour reports written by AI" },
   { href: "/table", label: "Table", icon: "utensils", hint: "Smart table monitoring" },
   { href: "/heatmap", label: "Heatmap", icon: "flame", hint: "Where people spend time" },
   { href: "/visits", label: "Visits", icon: "door", hint: "Every visit, by day" },

@@ -31,9 +31,13 @@ $watch = Start-Job -ArgumentList $tlog, $urlFile -ScriptBlock {
 }
 
 $env:NVR_CFG = Join-Path $PC "nvr.yaml"
+# AI reports: samples the AI cameras and writes a team-behaviour report every half hour (needs OPENROUTER_API_KEY in .env)
+New-Item -ItemType Directory -Force (Join-Path $PC "reports") | Out-Null
+$rep = Start-Process $py -ArgumentList "`"$(Join-Path $PC 'ai_reports.py')`"" -RedirectStandardError (Join-Path $PC "reports\ai_reports.log") -WindowStyle Hidden -PassThru
 try {
     & $py (Join-Path $R "cabin\nvr_gateway.py")
 } finally {
+    Stop-Process -Id $rep.Id -ErrorAction SilentlyContinue
     Stop-Process -Id $tun.Id -ErrorAction SilentlyContinue
     Stop-Job $watch -ErrorAction SilentlyContinue; Remove-Job $watch -Force -ErrorAction SilentlyContinue
 }

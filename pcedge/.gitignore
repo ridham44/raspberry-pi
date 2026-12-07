@@ -5,3 +5,6 @@ bin/
 *.log
 tunnel-url.txt
 ai_selection.json
+tools/runs/
+tools/*.pt
+reports/
