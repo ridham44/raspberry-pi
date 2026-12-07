@@ -252,6 +252,10 @@ class Person:
         self.mov_states = dict(movinet[2]) if movinet else None
         self.state_key = ""
         self.mouth_until, self.mouth_what = 0.0, ""   # hand-at-mouth activity, held a few seconds
+        self.mouth_near, self.mouth_away_since = False, now
+        self.mouth_hits = deque(maxlen=10)            # times the hand came UP to the mouth (bites / sips)
+        self.phone_pose_since = None                  # head down + hands together in front (phone in hand)
+        self.group_n, self.group_since = 0, None      # standing / talking together with others
         self.ppe = A.PPEState(PPE.get("vote_n", 5))
         self.clothing, self.clothing_at = {}, 0.0
         self.gender_votes, self.gender_at = deque(maxlen=GEN.get("votes", 9)), 0.0
@@ -272,7 +276,7 @@ class Person:
 
     MAIN = [  # (keyword in near/action, friendly text) - first match wins
         ("talking on phone", "On a phone call"), ("talking on cell phone", "On a phone call"),
-        ("on phone", "Using phone"), ("texting", "Using phone"), ("looking at phone", "Using phone"),
+        ("on phone", "Looking at phone"), ("texting", "Looking at phone"), ("looking at phone", "Looking at phone"),
         ("typing", "Typing"), ("on laptop", "Working on laptop"), ("using computer", "Working on computer"),
         ("eating", "Eating"), ("dining", "Eating"), ("drinking", "Drinking"),
         ("reading", "Reading"), ("writing", "Writing"), ("yawning", "Yawning"), ("stretching", "Stretching"),
@@ -293,6 +297,11 @@ class Person:
         near = [n for n in self.near if not (pose in ("Walking", "Standing") and n in desk_only)]
         clues = " | ".join(near + [self.action])
         act = next((txt for key, txt in self.MAIN if key in clues), "")
+        now = time.time()
+        if not act and self.phone_pose_since and now - self.phone_pose_since >= 3:
+            act = "Looking at phone (likely)"
+        if not act and self.group_since and now - self.group_since >= 6 and self.group_n >= 2:
+            act = f"In a group conversation ({self.group_n} people)"
         if not act:
             if self.drowsy:
                 act = "Eyes closed (drowsy)"
@@ -591,8 +600,13 @@ def near_objects(p, objs):
     return list(dict.fromkeys(found))
 
 
+FOOD = {"sandwich", "pizza", "donut", "banana", "apple", "cake", "fork", "spoon", "bowl", "hot dog", "orange", "carrot"}
+
+
 def hand_at_mouth(p, objs, now):
-    """Wrist close to the mouth -> eating / drinking / phone call (held for a few seconds)."""
+    """Hand at the mouth -> eating / drinking / phone call, but ONLY with evidence:
+    food, a cup or a phone at the mouth or in that hand, or repeated hand-to-mouth movements (bites, >= 3 in a
+    minute). A hand simply resting on the chin or face (thinking, leaning on the desk) is NOT eating."""
     nose = kp(p, NOSE, .3)
     ls, rs = kp(p, LSHO, .3), kp(p, RSHO, .3)
     if nose is None:
@@ -602,16 +616,76 @@ def hand_at_mouth(p, objs, now):
     near_mouth = [w for w in (kp(p, LWRI, .25), kp(p, RWRI, .25)) if w is not None
                   and np.linalg.norm(w - mouth) < scale * 0.55]
     if not near_mouth:
+        if p.mouth_near:
+            p.mouth_away_since = now
+        p.mouth_near = False
         return
-    what = "Eating"
+    if not p.mouth_near and now - p.mouth_away_since >= 1.0:     # the hand came up again after >= 1 s away
+        p.mouth_hits.append(now)
+    p.mouth_near = True
+    while p.mouth_hits and now - p.mouth_hits[0] > 60:
+        p.mouth_hits.popleft()
+    what = None
     for label, (ox1, oy1, ox2, oy2) in objs:
         oc = np.array([(ox1 + ox2) / 2, (oy1 + oy2) / 2])
-        if np.linalg.norm(oc - mouth) < scale * 0.8:
-            if label in ("cup", "bottle", "wine glass"):
-                what = "Drinking"
-            elif label == "cell phone":
-                what = "On a phone call"
-    p.mouth_what, p.mouth_until = what, now + RULES.get("hold_seconds", 5)
+        if not (np.linalg.norm(oc - mouth) < scale * 0.9 or any(np.linalg.norm(oc - w) < scale * 0.6 for w in near_mouth)):
+            continue
+        if label in ("cup", "bottle", "wine glass"):
+            what = "Drinking"
+            break
+        if label == "cell phone":
+            what = "On a phone call"
+            break
+        if label in FOOD:
+            what = "Eating"
+    if what is None and len(p.mouth_hits) >= 3:
+        what = "Eating (likely)"                                  # repeated bites, food not visible
+    if what:
+        p.mouth_what, p.mouth_until = what, now + RULES.get("hold_seconds", 5)
+
+
+def phone_pose(p, now):
+    """Head down, both hands together in front of the chest, no laptop/keyboard: most likely looking at a phone.
+    (Phones are small and often hidden in the hands, so the object model misses many of them.)"""
+    ls, rs, nose = kp(p, LSHO, .4), kp(p, RSHO, .4), kp(p, NOSE, .4)
+    lw, rw = kp(p, LWRI, .35), kp(p, RWRI, .35)
+    ok = False
+    if ls is not None and rs is not None and nose is not None and lw is not None and rw is not None:
+        sw = max(np.linalg.norm(ls - rs), 1.0)
+        sh_y = (ls[1] + rs[1]) / 2
+        hips = [h for h in (kp(p, LHIP, .3), kp(p, RHIP, .3)) if h is not None]
+        hip_y = float(np.mean([h[1] for h in hips])) if hips else sh_y + 2.2 * sw
+        hy, hx = (lw[1] + rw[1]) / 2, (lw[0] + rw[0]) / 2
+        desk = any(n in p.near for n in ("on laptop", "typing", "using computer"))
+        ok = (np.linalg.norm(lw - rw) < 0.7 * sw                       # hands together
+              and sh_y + 0.2 * sw < hy < hip_y + 0.3 * sw                # between chest and lap
+              and abs(hx - (ls[0] + rs[0]) / 2) < 0.8 * sw               # in front of the body
+              and nose[1] > sh_y - 0.45 * sw                             # head bent down
+              and not desk)
+    p.phone_pose_since = (p.phone_pose_since or now) if ok else None
+
+
+def update_groups(pids, now):
+    """People standing (or sitting away from a laptop) close together -> in a group conversation.
+    Desk workers sitting side by side at their laptops are not a group."""
+    ps = [people[i] for i in pids if i in people and people[i].box is not None]
+    free = [p for p in ps if p.posture == "standing" or not any(n in p.near for n in ("on laptop", "typing", "using computer"))]
+    for a in free:
+        n = 1
+        ax, aw, ah, ab = (a.box[0] + a.box[2]) / 2, a.box[2] - a.box[0], a.box[3] - a.box[1], a.box[3]
+        for b in free:
+            if b is a:
+                continue
+            bx, bw, bh, bb = (b.box[0] + b.box[2]) / 2, b.box[2] - b.box[0], b.box[3] - b.box[1], b.box[3]
+            if min(ah, bh) < 0.6 * max(ah, bh):                       # very different size = different depth
+                continue
+            if abs(ax - bx) < 1.6 * (aw + bw) / 2 and abs(ab - bb) < 0.35 * max(ah, bh):
+                n += 1
+        a.group_n = n
+        a.group_since = (a.group_since or now) if n >= 2 else None
+    for p in ps:
+        if p not in free:
+            p.group_n, p.group_since = 0, None
 
 
 def crop(frame, box, pad=0.15):
@@ -1010,7 +1084,7 @@ def identity_step(frame, now, seen):
         todo = [(pid, list(people[pid].box), A.gender_summary(people[pid].gender_votes, GEN) if gender_model else None)
                 for pid in seen if pid in people]
     for pid, box, g in todo:
-        IDM.observe(pid, crop(frame, box, 0.08), now, gender=g)
+        IDM.observe(pid, crop(frame, box, 0.08), now, gender=g, box=box)
     for tid in [tid for tid, st in IDM.tracks.items() if now - st["last"] > RULES["forget_after"]]:
         IDM.track_lost(tid, now)
     timing("identity", (time.perf_counter() - t0) * 1000)
@@ -1208,6 +1282,8 @@ def analysis_loop(cam):
             for pid in seen:
                 people[pid].near = near_objects(people[pid], objects_now)
                 hand_at_mouth(people[pid], objects_now, now)
+                phone_pose(people[pid], now)
+            update_groups(seen, now)
 
         # heavy per-person models: one person per frame, round robin
         if seen:

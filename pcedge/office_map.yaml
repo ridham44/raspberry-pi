@@ -1,0 +1,62 @@
+# Office map: which camera looks at what. Read by ai_reports.py and given to the AI with every report and
+# every "Ask the AI" question, so it understands the rooms. Edit freely (plain text); the reporter re-reads it
+# each time. Written from camera snapshots on 07 Dec 2026; correct anything that is wrong.
+
+office: >
+  One office floor reached by a staircase from outside. Main entry (glass doors, shoe rack) opens to a small
+  entry corridor. From there: the Development room (largest open work area, about 12 desks), the Operation room,
+  Hall 1 (lounge with sofas, glass wall onto Development and an interior window onto Operation), Hall 2 (desks,
+  meeting tables, sofas), the Conference room, a Kitchen / pantry and a server room.
+
+rooms:
+  Development:
+    use: main software team work area; long white desk rows with monitors, laptops and keyboards
+    seats: about 12 desk places
+    cameras: [ch08, ch11]
+    notes: >
+      Two cameras look at the SAME room from opposite corners. Most people are seen by both; count the room
+      once (the larger view), never add the two views. Bags and jackets on chairs are normal.
+  Operation:
+    use: operations desk with monitors, a server chassis and a printer; whiteboard with a points table; small shrine shelf
+    seats: about 3
+    cameras: [ch02]
+  Hall 2:
+    use: second work area; long desks with laptops and monitors, meeting tables, sofas at the back
+    cameras: [ch03]
+  Hall 1:
+    use: lounge / waiting area with two sofas; transit space between rooms
+    cameras: [ch04]
+    notes: People seen THROUGH the glass (in Development or Operation) are not in Hall 1.
+  Conference:
+    use: meeting room with one table for about 8, a wall screen/monitor; the team also eats lunch here
+    cameras: [ch07]
+    notes: Eating here around lunch time is normal and expected, not a work problem.
+  Kitchen:
+    use: pantry with fridge, microwave, counter and water; usually empty, short visits
+    cameras: [ch09]
+  Entry corridor:
+    use: corridor just inside the main glass door; people pass through, carry plates to/from lunch
+    cameras: [ch10]
+    notes: An interior window shows a desk in a neighbouring room; that person is not in the corridor.
+  Staircase / reception:
+    use: stairs up to the glass office door, water dispenser and a chair; arrivals and departures
+    cameras: [ch01]
+  Main entry (outside):
+    use: outside stairwell to the building door, water tank and AC unit; arrivals and departures only
+    cameras: [ch05]
+  Server room:
+    cameras: [ch06]
+    notes: no snapshot available
+
+cameras:
+  ch01: {name: Staircase, room: Staircase / reception, faces: stairs from above towards the glass office door; reception corner on the right}
+  ch02: {name: Operation, room: Operation, faces: operations desk with monitors, server and printer; whiteboard on right wall}
+  ch03: {name: Hall 2, room: Hall 2, faces: desk rows and meeting tables, sofas at the back, glass partition on the left}
+  ch04: {name: Hall 1, room: Hall 1, faces: lounge sofas; through glass wall into Development; interior window into Operation}
+  ch05: {name: Main entry, room: Main entry (outside), faces: outside stairwell and building door}
+  ch06: {name: Server room, room: Server room, faces: unknown}
+  ch07: {name: Conference, room: Conference, faces: conference table from a top corner, world-map wall with company logo}
+  ch08: {name: Development, room: Development, faces: whole Development room from the entrance corner; desks on both sides, wall TV at far end}
+  ch11: {name: Development (view 2), room: Development, faces: Development room from the far corner back towards ch08; purple wall on the right}
+
+ai_cameras_now: [ch08, ch11]   # only these two run person/activity analysis today; both are the Development room

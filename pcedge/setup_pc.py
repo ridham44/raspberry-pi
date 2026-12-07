@@ -23,7 +23,7 @@ R = PC.parent
 CABIN = R / "cabin"
 NVR = "192.168.0.200"
 NAMES = {1: "Staircase", 2: "Operation", 3: "Hall 2", 4: "Hall 1", 5: "Main entry", 6: "Server room", 7: "Conference",
-         8: "Development", 9: "Kitchen", 10: "Corridor", 11: "Work desks"}
+         8: "Development", 9: "Kitchen", 10: "Corridor", 11: "Development (view 2)"}
 OV = R / "obstudy" / "models"               # OpenVINO exports made in obstudy phase 1
 
 

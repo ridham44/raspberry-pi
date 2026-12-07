@@ -18,7 +18,7 @@ export const CAMERAS: { key: string; id: string; name: string; hint: string }[] 
   { key: "ch08", id: "nvr-ch08", name: "Development", hint: "NVR channel 8" },
   { key: "ch09", id: "nvr-ch09", name: "Kitchen", hint: "NVR channel 9" },
   { key: "ch10", id: "nvr-ch10", name: "Corridor", hint: "NVR channel 10" },
-  { key: "ch11", id: "nvr-ch11", name: "Work desks", hint: "NVR channel 11" },
+  { key: "ch11", id: "nvr-ch11", name: "Development (view 2)", hint: "NVR channel 11 · second view of Development" },
   { key: "picam", id: "work24rspi-picam", name: "Pi camera", hint: "Raspberry Pi ribbon camera" },
 ];
 /** The Pi's NVR gateway: serves every camera's snapshot and runs the AI selection. */

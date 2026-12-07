@@ -8,3 +8,5 @@ ai_selection.json
 tools/runs/
 tools/*.pt
 reports/
+kaggle_eval/data/
+kaggle_eval/output/

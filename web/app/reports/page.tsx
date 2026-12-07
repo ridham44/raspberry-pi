@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import PageHeader from "@/components/ui/PageHeader";
 import { MetaChip } from "@/components/StatusPill";
@@ -9,14 +9,19 @@ import { Spinner } from "@/components/ui/Button";
 import Stat from "@/components/ui/Stat";
 import Segmented from "@/components/ui/Segmented";
 import { useToast } from "@/components/ui/Toast";
+import { STR, EXAMPLES, actName, type Key, type Lang } from "@/lib/reportsI18n";
+
+const LangCtx = createContext<Lang>("en");
+const useLang = () => { const l = useContext(LangCtx); return { lang: l, t: (k: Key) => STR[l][k] }; };
 
 // ------------------------------------------------------------------ data shapes (written by pcedge/ai_reports.py)
 type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number> };
 type Room = { minutes_observed: number; samples: number; people_avg: number; people_peak: number; room_occupied_pct: number;
   posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[] };
 type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; kind: string; from: string; to: string;
-  status: "ok" | "failed" | "no_data"; title: string; summary: string; rooms: string[]; model?: string; cost_usd?: number | null };
-type Report = Meta & { markdown: string; stats?: Record<string, Room> };
+  status: "ok" | "failed" | "no_data"; title: string; summary: string; rooms: string[]; model?: string; cost_usd?: number | null;
+  title_gu?: string | null; summary_gu?: string | null };
+type Report = Meta & { markdown: string; stats?: Record<string, Room>; gu?: { title: string; summary: string; markdown: string } | null };
 type Status = { at: string; model: string; rooms_now: string[]; next_report: string } | null;
 type Today = { date: string; at: string; rooms: Record<string, Room> } | null;
 
@@ -26,7 +31,7 @@ const ACT_COLOR: Record<string, string> = {
   "computer work": "var(--series-1)", phone: "var(--series-2)", conversation: "var(--series-3)",
   "eating / drinking": "var(--series-4)", "reading / writing": "var(--series-5)", "no task detected": "var(--series-neutral)",
 };
-const ROOM_SLOTS = ["Development", "Operation", "Work desks", "Conference", "Main entry"];
+const ROOM_SLOTS = ["Development", "Operation", "Conference", "Main entry", "Kitchen"];
 const roomColor = (r: string) => { const i = ROOM_SLOTS.indexOf(r); return i >= 0 ? `var(--series-${i + 1})` : "var(--series-neutral)"; };
 
 const axis = { fontSize: 12, fill: "var(--muted)" };
@@ -75,7 +80,10 @@ function Table({ head, rows }: { head: string[]; rows: (string | number)[][] }) 
   );
 }
 
-const Empty = ({ text = "No camera data yet today." }: { text?: string }) => <div className="grid h-56 place-items-center text-sm text-muted">{text}</div>;
+function Empty({ text }: { text?: string }) {
+  const { t } = useLang();
+  return <div className="grid h-56 place-items-center text-sm text-muted">{text ?? t("emptyToday")}</div>;
+}
 
 /** Minimal, safe Markdown: headings, bullets, numbered lists, **bold**, paragraphs. Never injected as HTML. */
 function Md({ text }: { text: string }) {
@@ -119,6 +127,10 @@ export default function ReportsPage() {
   const [asked, setAsked] = useState<number | null>(null);
   const [view, setView] = useState<"chart" | "table">("chart");
   const [now, setNow] = useState(Date.now());
+  const [lang, setLangState] = useState<Lang>("en");
+  useEffect(() => { try { if (localStorage.getItem("reports-lang") === "gu") setLangState("gu"); } catch { /* ignore */ } }, []);
+  const setLang = (l: Lang) => { setLangState(l); try { localStorage.setItem("reports-lang", l); } catch { /* ignore */ } };
+  const t = (k: Key) => STR[lang][k];
 
   const load = useCallback(async () => {
     const r = await fetch("/api/ai-reports", { cache: "no-store" });
@@ -143,15 +155,15 @@ export default function ReportsPage() {
     if (!asked || !list?.length) return;
     const top = list[0];
     if (top.trigger === "manual" && new Date(top.created_at).getTime() > asked - 5000) {
-      setAsked(null); setSel(top.id); toast("success", "New AI report ready");
+      setAsked(null); setSel(top.id); toast("success", t("newReady"));
       document.getElementById("report-reader")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else if (now - asked > 180e3) { setAsked(null); toast("info", "The report is taking longer than usual", "Is the PC running?"); }
-  }, [list, asked, now, toast]);
+    } else if (now - asked > 180e3) { setAsked(null); toast("info", t("slow"), t("pcRunning")); }
+  }, [list, asked, now, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const generate = async (window: "30m" | "today") => {
     const r = await fetch("/api/ai-reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ window }) });
-    if (!r.ok) { toast("error", "Could not ask for a report"); return; }
-    setAsked(Date.now()); toast("info", "Generating report…", "This takes about 20–60 seconds.");
+    if (!r.ok) { toast("error", t("askFail")); return; }
+    setAsked(Date.now()); toast("info", t("generating"), t("takes"));
   };
 
   // ---------------------------------------------------------------- derived numbers for today
@@ -203,39 +215,41 @@ export default function ReportsPage() {
   const actsPresent = ACTS.filter((k) => d.activity.some((r) => (r as Record<string, number | string>)[k] as number > 0) || d.roomMix.some((r) => (r as Record<string, number | string>)[k] as number > 0));
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="AI reports"
-        description="Team behaviour from the live camera analysis, and the organisational-behaviour reports AI writes from it. Room and team level only: no individuals, no images."
+    <LangCtx.Provider value={lang}>
+    <div className="space-y-6" lang={lang}>
+      <PageHeader title={t("title")}
+        description={t("desc")}
         actions={<>
-          <Button variant="outline" size="sm" icon="calendar" disabled={!!asked} onClick={() => generate("today")}>Report on today</Button>
-          <Button size="sm" icon="spark" loading={!!asked} onClick={() => generate("30m")}>Generate now</Button>
+          <Segmented label={t("lang")} value={lang} onChange={setLang} options={[{ value: "en", label: "English" }, { value: "gu", label: "ગુજરાતી" }]} />
+          <Button variant="outline" size="sm" icon="calendar" disabled={!!asked} onClick={() => generate("today")}>{t("reportToday")}</Button>
+          <Button size="sm" icon="spark" loading={!!asked} onClick={() => generate("30m")}>{t("generate")}</Button>
         </>}
         meta={<>
           <MetaChip tone={online ? undefined : "bad"}><Icon name={online ? "cpu" : "wifiOff"} size={13} />
-            {online ? `Analysing ${status!.rooms_now.length ? status!.rooms_now.join(", ") : "no AI camera"}` : "Reporter offline"}</MetaChip>
-          {online && <MetaChip><Icon name="clock" size={13} />Next automatic report {status!.next_report}</MetaChip>}
-          {today && <MetaChip><Icon name="refresh" size={13} />Figures updated {time(today.at)}</MetaChip>}
-          {pending > 0 && <MetaChip><Spinner size={11} />{pending} request{pending > 1 ? "s" : ""} waiting</MetaChip>}
+            {online ? `${t("analysing")} ${status!.rooms_now.length ? status!.rooms_now.join(", ") : t("noAiCam")}` : t("offline")}</MetaChip>
+          {online && <MetaChip><Icon name="clock" size={13} />{t("next")} {status!.next_report}</MetaChip>}
+          {today && <MetaChip><Icon name="refresh" size={13} />{t("updated")} {time(today.at)}</MetaChip>}
+          {pending > 0 && <MetaChip><Spinner size={11} />{pending} {t("waiting")}</MetaChip>}
         </>} />
 
       {/* ------------------------------------------------ headline numbers (today) */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Stat label="People in view" icon="users" highlight value={d.latest ?? "—"} hint="last 10 min, all AI rooms" loading={list === null} />
-        <Stat label="Peak today" icon="peak" value={hasToday ? d.peak.n : "—"} hint={hasToday ? d.peak.room : "no data yet"} loading={list === null} />
-        <Stat label="Computer work" icon="activity" value={hasToday ? `${d.focus}%` : "—"} hint="share of people seen" loading={list === null} />
-        <Stat label="Standing" icon="user" value={hasToday ? `${d.standing}%` : "—"} hint="share of people seen" loading={list === null} />
-        <Stat label="Observed today" icon="clock" value={hasToday ? `${d.hours} h` : "—"} hint={`${rooms.length} room${rooms.length === 1 ? "" : "s"}`} loading={list === null} />
-        <Stat label="AI reports today" icon="file" value={reportsToday.length} hint={costToday ? `cost $${costToday.toFixed(2)}` : "every 30 min"} loading={list === null} />
+        <Stat label={t("peopleInView")} icon="users" highlight value={d.latest ?? "—"} hint={t("last10")} loading={list === null} />
+        <Stat label={t("peakToday")} icon="peak" value={hasToday ? d.peak.n : "—"} hint={hasToday ? d.peak.room : t("noData")} loading={list === null} />
+        <Stat label={t("computerWork")} icon="activity" value={hasToday ? `${d.focus}%` : "—"} hint={t("shareSeen")} loading={list === null} />
+        <Stat label={t("standing")} icon="user" value={hasToday ? `${d.standing}%` : "—"} hint={t("shareSeen")} loading={list === null} />
+        <Stat label={t("observed")} icon="clock" value={hasToday ? `${d.hours} h` : "—"} hint={`${rooms.length} ${t("rooms")}`} loading={list === null} />
+        <Stat label={t("reportsToday")} icon="file" value={reportsToday.length} hint={costToday ? `${t("cost")} $${costToday.toFixed(2)}` : t("hourly")} loading={list === null} />
       </div>
 
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-muted">Today{today ? ` · ${date(today.at)}` : ""}</h2>
-        <Segmented label="Show as" value={view} onChange={setView} options={[{ value: "chart", label: "Charts" }, { value: "table", label: "Tables" }]} />
+        <h2 className="text-sm font-semibold text-muted">{t("today")}{today ? ` · ${date(today.at)}` : ""}</h2>
+        <Segmented label={t("showAs")} value={view} onChange={setView} options={[{ value: "chart", label: t("charts") }, { value: "table", label: t("tables") }]} />
       </div>
 
       {/* ------------------------------------------------ charts */}
       <div className="grid gap-5 xl:grid-cols-2">
-        <Panel title="People in each room" sub="Average people in view, 10-minute steps" icon="users">
+        <Panel title={t("p1t")} sub={t("p1s")} icon="users">
           {!hasToday ? <Empty /> : view === "table"
             ? <Table head={["Time", ...rooms]} rows={d.people.map((r) => [String(r.t), ...rooms.map((x) => r[x] ?? "—")])} />
             : <>
@@ -249,20 +263,20 @@ export default function ReportsPage() {
                     activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} connectNulls />)}
                 </LineChart>
               </ResponsiveContainer></div>
-              <Legend items={rooms.map((r) => ({ name: r, color: roomColor(r), value: `avg ${today!.rooms[r].people_avg} · peak ${today!.rooms[r].people_peak}` }))} />
+              <Legend items={rooms.map((r) => ({ name: r, color: roomColor(r), value: `${t("avg")} ${today!.rooms[r].people_avg} · ${t("peak")} ${today!.rooms[r].people_peak}` }))} />
             </>}
         </Panel>
 
-        <Panel title="What the team was doing, by room" sub="Share of people seen, whole day so far" icon="layers">
+        <Panel title={t("p2t")} sub={t("p2s")} icon="layers">
           {!hasToday ? <Empty /> : view === "table"
-            ? <Table head={["Room", ...actsPresent]} rows={d.roomMix.map((r) => [r.room, ...actsPresent.map((k) => `${(r as Record<string, number | string>)[k]}%`)])} />
+            ? <Table head={[t("room"), ...actsPresent.map((k) => actName(lang, k))]} rows={d.roomMix.map((r) => [r.room, ...actsPresent.map((k) => `${(r as Record<string, number | string>)[k]}%`)])} />
             : <>
               <div style={{ height: Math.max(120, rooms.length * 56 + 40) }}><ResponsiveContainer>
                 <BarChart data={d.roomMix} layout="vertical" margin={{ top: 4, right: 8, bottom: 0, left: 8 }} barCategoryGap={14}>
                   <XAxis type="number" domain={[0, 100]} tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} unit="%" />
                   <YAxis type="category" dataKey="room" tick={axis} tickLine={false} axisLine={false} width={92} />
                   <Tooltip {...tip} cursor={{ fill: "var(--subtle)" }} formatter={(v) => `${v}%`} />
-                  {actsPresent.map((k, i) => <Bar key={k} dataKey={k} name={k} stackId="a" fill={ACT_COLOR[k]} stroke="var(--panel)" strokeWidth={2}
+                  {actsPresent.map((k, i) => <Bar key={k} dataKey={k} name={actName(lang, k)} stackId="a" fill={ACT_COLOR[k]} stroke="var(--panel)" strokeWidth={2}
                     radius={i === actsPresent.length - 1 ? [0, 4, 4, 0] : 0} maxBarSize={30} isAnimationActive={false} />)}
                 </BarChart>
               </ResponsiveContainer></div>
@@ -270,9 +284,9 @@ export default function ReportsPage() {
             </>}
         </Panel>
 
-        <Panel title="Activity through the day" sub="All AI rooms together, share of people seen per 10 minutes" icon="activity">
+        <Panel title={t("p3t")} sub={t("p3s")} icon="activity">
           {!hasToday ? <Empty /> : view === "table"
-            ? <Table head={["Time", ...actsPresent]} rows={d.activity.map((r) => [r.t, ...actsPresent.map((k) => `${(r as Record<string, number | string>)[k]}%`)])} />
+            ? <Table head={[t("time"), ...actsPresent.map((k) => actName(lang, k))]} rows={d.activity.map((r) => [r.t, ...actsPresent.map((k) => `${(r as Record<string, number | string>)[k]}%`)])} />
             : <>
               <div className="h-60"><ResponsiveContainer>
                 <AreaChart data={d.activity} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
@@ -280,7 +294,7 @@ export default function ReportsPage() {
                   <XAxis dataKey="t" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} minTickGap={24} />
                   <YAxis tick={axis} tickLine={false} axisLine={false} width={44} domain={[0, 100]} unit="%" />
                   <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }} formatter={(v) => `${v}%`} />
-                  {actsPresent.map((k) => <Area key={k} dataKey={k} name={k} stackId="a" type="monotone" fill={ACT_COLOR[k]} fillOpacity={0.85}
+                  {actsPresent.map((k) => <Area key={k} dataKey={k} name={actName(lang, k)} stackId="a" type="monotone" fill={ACT_COLOR[k]} fillOpacity={0.85}
                     stroke="var(--panel)" strokeWidth={1} isAnimationActive={false} />)}
                 </AreaChart>
               </ResponsiveContainer></div>
@@ -288,7 +302,7 @@ export default function ReportsPage() {
             </>}
         </Panel>
 
-        <Panel title="Movement" sub="Share of people standing, 10-minute steps" icon="user">
+        <Panel title={t("p4t")} sub={t("p4s")} icon="user">
           {!hasToday ? <Empty /> : view === "table"
             ? <Table head={["Time", ...rooms]} rows={d.people.map((r) => [String(r.t), ...rooms.map((x) => r[`${x} standing`] != null ? `${r[`${x} standing`]}%` : "—")])} />
             : <>
@@ -302,13 +316,13 @@ export default function ReportsPage() {
                     activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} connectNulls />)}
                 </LineChart>
               </ResponsiveContainer></div>
-              <Legend items={rooms.map((r) => ({ name: r, color: roomColor(r), value: `${today!.rooms[r].posture_pct.standing ?? 0}% today` }))} />
+              <Legend items={rooms.map((r) => ({ name: r, color: roomColor(r), value: `${today!.rooms[r].posture_pct.standing ?? 0}% ${t("todaySuffix")}` }))} />
             </>}
         </Panel>
 
-        <Panel title="Day by day" sub="Computer work share per room, last 14 days" icon="chart" className="xl:col-span-2">
-          {daily.length === 0 ? <Empty text="Builds up from today onwards." /> : view === "table"
-            ? <Table head={["Day", ...dailyRooms]} rows={daily.map((r) => [r.day, ...dailyRooms.map((x) => (r as Record<string, number | string>)[x] != null ? `${(r as Record<string, number | string>)[x]}%` : "—")])} />
+        <Panel title={t("p5t")} sub={t("p5s")} icon="chart" className="xl:col-span-2">
+          {daily.length === 0 ? <Empty text={t("buildsUp")} /> : view === "table"
+            ? <Table head={[t("day"), ...dailyRooms]} rows={daily.map((r) => [r.day, ...dailyRooms.map((x) => (r as Record<string, number | string>)[x] != null ? `${(r as Record<string, number | string>)[x]}%` : "—")])} />
             : <>
               <div className="h-56"><ResponsiveContainer>
                 <BarChart data={daily} margin={{ top: 8, right: 8, bottom: 0, left: -16 }} barGap={2}>
@@ -324,37 +338,54 @@ export default function ReportsPage() {
         </Panel>
       </div>
 
+      <AskAI />
+
+
       {/* ------------------------------------------------ reports */}
       <div id="report-reader" className="grid scroll-mt-6 gap-5 lg:grid-cols-[320px_1fr]">
         <div className="card max-h-[80vh] overflow-y-auto p-1.5">
-          <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-faint">AI reports{list ? ` · ${list.length}` : ""}</p>
+          <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-faint">{t("title")}{list ? ` · ${list.length}` : ""}</p>
           {list === null ? <div className="grid place-items-center py-10"><Spinner /></div>
-            : list.length === 0 ? <p className="px-4 py-8 text-sm text-muted">No reports yet. The first one comes at the next half hour, or press Generate now.</p>
+            : list.length === 0 ? <p className="px-4 py-8 text-sm text-muted">{t("noReports")}</p>
             : list.map((m) => (
               <button key={m.id} type="button" onClick={() => setSel(m.id)}
                 className={`block w-full rounded-lg px-3 py-2.5 text-left transition ${sel === m.id ? "bg-accent/10 ring-1 ring-accent/40" : "hover:bg-subtle/70"}`}>
                 <div className="flex items-center gap-2 text-[11px] text-muted">
                   <span>{date(m.from)} · {time(m.from)}–{time(m.to)}</span>
-                  {m.trigger === "manual" && <span className="rounded bg-subtle px-1">on demand</span>}
-                  {m.status !== "ok" && <span className="rounded bg-subtle px-1">{m.status === "no_data" ? "no data" : "failed"}</span>}
+                  {m.trigger === "manual" && <span className="rounded bg-subtle px-1">{t("onDemand")}</span>}
+                  {m.status !== "ok" && <span className="rounded bg-subtle px-1">{m.status === "no_data" ? t("noDataTag") : t("failed")}</span>}
                 </div>
-                <p className="mt-0.5 text-sm font-medium leading-snug">{m.title}</p>
+                <p className="mt-0.5 text-sm font-medium leading-snug">{(lang === "gu" && m.title_gu) || m.title}</p>
                 {m.rooms?.length > 0 && <p className="mt-0.5 truncate text-xs text-muted">{m.rooms.join(", ")}</p>}
               </button>
             ))}
         </div>
 
         <div className="card min-h-[300px] px-6 py-5">
-          {!sel ? <p className="text-sm text-muted">Select a report.</p>
+          {!sel ? <p className="text-sm text-muted">{t("select")}</p>
             : !rep ? <div className="grid place-items-center py-16"><Spinner /></div>
-            : <ReportView rep={rep} view={view} />}
+            : <ReportView rep={rep} view={view} onReload={() => fetch(`/api/ai-reports?id=${rep.id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((x) => x && setRep(x))} />}
         </div>
       </div>
     </div>
+    </LangCtx.Provider>
   );
 }
 
-function ReportView({ rep, view }: { rep: Report; view: "chart" | "table" }) {
+function ReportView({ rep, view, onReload }: { rep: Report; view: "chart" | "table"; onReload: () => void }) {
+  const { lang, t } = useLang();
+  const asked = useRef<string | null>(null);
+  const needGu = lang === "gu" && rep.status === "ok" && !rep.gu;
+  useEffect(() => {                                // first time a report is opened in Gujarati: ask the PC to translate it
+    if (!needGu) return;
+    if (asked.current !== rep.id) {
+      asked.current = rep.id;
+      fetch("/api/ai-reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ translate: rep.id }) });
+    }
+    const i = setInterval(onReload, 5000);
+    return () => clearInterval(i);
+  }, [needGu, rep.id, onReload]);
+  const txt = lang === "gu" && rep.gu ? rep.gu : rep;
   const rooms = Object.keys(rep.stats ?? {}).sort((a, b) => ROOM_SLOTS.indexOf(a) - ROOM_SLOTS.indexOf(b));
   const steps = useMemo(() => {
     const m = new Map<string, Record<string, number | string>>();
@@ -366,9 +397,10 @@ function ReportView({ rep, view }: { rep: Report; view: "chart" | "table" }) {
   return (
     <article className="space-y-5">
       <header className="space-y-1 border-b border-line pb-4">
-        <p className="text-xs text-muted">{date(rep.from)} · {time(rep.from)}–{time(rep.to)} IST · {rep.kind} · {rep.trigger === "manual" ? "generated on demand" : "automatic"}</p>
-        <h2 className="text-lg font-semibold">{rep.title}</h2>
-        {rep.summary && <p className="text-sm text-muted">{rep.summary}</p>}
+        <p className="text-xs text-muted">{date(rep.from)} · {time(rep.from)}–{time(rep.to)} IST · {rep.kind} · {rep.trigger === "manual" ? t("genDemand") : t("automatic")}</p>
+        <h2 className="text-lg font-semibold">{txt.title}</h2>
+        {txt.summary && <p className="text-sm text-muted">{txt.summary}</p>}
+        {needGu && <p className="flex items-center gap-2 text-xs text-muted"><Spinner size={11} />{t("translating")}</p>}
       </header>
 
       {rooms.length > 0 && (
@@ -379,7 +411,7 @@ function ReportView({ rep, view }: { rep: Report; view: "chart" | "table" }) {
               <div key={room} className="rounded-xl border border-line px-4 py-3">
                 <p className="flex items-center gap-2 text-sm font-medium"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: roomColor(room) }} />{room}</p>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                  {[["avg people", s.people_avg], ["peak", s.people_peak], ["occupied", `${s.room_occupied_pct}%`]].map(([k, v]) => (
+                  {[[t("avgPeople"), s.people_avg], [t("peak"), s.people_peak], [t("occupied"), `${s.room_occupied_pct}%`]].map(([k, v]) => (
                     <div key={k as string} className="rounded-lg bg-subtle/70 py-1.5"><div className="num text-lg font-semibold">{v}</div><div className="text-[11px] text-muted">{k}</div></div>
                   ))}
                 </div>
@@ -393,10 +425,10 @@ function ReportView({ rep, view }: { rep: Report; view: "chart" | "table" }) {
                 <ul className="mt-2 space-y-0.5 text-xs">
                   {ACTS.filter((k) => s.activity_pct[k]).map((k) => (
                     <li key={k} className="flex items-center gap-2"><span className="h-2 w-2 rounded-sm" style={{ background: ACT_COLOR[k] }} />
-                      <span className="flex-1">{k}</span><span className="tabular-nums text-muted">{s.activity_pct[k]}%</span></li>
+                      <span className="flex-1">{actName(lang, k)}</span><span className="tabular-nums text-muted">{s.activity_pct[k]}%</span></li>
                   ))}
                 </ul>
-                <p className="mt-2 text-[11px] text-muted">{s.minutes_observed} min observed · standing {s.posture_pct.standing ?? 0}%</p>
+                <p className="mt-2 text-[11px] text-muted">{s.minutes_observed} {t("minObserved")} · {t("standing")} {s.posture_pct.standing ?? 0}%</p>
               </div>
             );
           })}
@@ -404,9 +436,9 @@ function ReportView({ rep, view }: { rep: Report; view: "chart" | "table" }) {
       )}
 
       {steps.length > 1 && (view === "table"
-        ? <Table head={["Time", ...rooms]} rows={steps.map((r) => [String(r.t), ...rooms.map((x) => r[x] ?? "—")])} />
+        ? <Table head={[t("time"), ...rooms]} rows={steps.map((r) => [String(r.t), ...rooms.map((x) => r[x] ?? "—")])} />
         : <div>
-          <p className="mb-1 text-xs font-medium text-muted">People in view during this report (10-minute steps)</p>
+          <p className="mb-1 text-xs font-medium text-muted">{t("peopleDuring")}</p>
           <div className="h-40"><ResponsiveContainer>
             <BarChart data={steps} margin={{ top: 6, right: 4, bottom: 0, left: -20 }} barGap={2}>
               <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
@@ -418,11 +450,92 @@ function ReportView({ rep, view }: { rep: Report; view: "chart" | "table" }) {
           </ResponsiveContainer></div>
         </div>)}
 
-      {rep.markdown ? <Md text={rep.markdown} /> : rep.status !== "ok" && <p className="text-sm text-muted">{rep.summary}</p>}
+      {txt.markdown ? <Md text={txt.markdown} /> : rep.status !== "ok" && <p className="text-sm text-muted">{txt.summary}</p>}
       <footer className="border-t border-line pt-3 text-[11px] text-muted">
-        Written by {rep.model ?? "AI"} from camera estimates{rep.cost_usd != null ? ` · cost $${rep.cost_usd.toFixed(3)}` : ""}.
-        Camera-based numbers can be wrong (people hidden or off-camera, posture or activity misread). Use as a conversation starter, never to judge individuals.
+        {t("writtenBy")} {rep.model ?? "AI"} {t("fromEst")}{rep.cost_usd != null ? ` · ${t("cost")} $${rep.cost_usd.toFixed(3)}` : ""}.
+        {" "}{t("caution")}
       </footer>
     </article>
+  );
+}
+
+// ------------------------------------------------------------------ Ask the AI about the camera data
+type QA = { id: string; question: string; asked_at: string; answered_at?: string; status: "ok" | "failed"; answer: string; per_person?: boolean; cost_usd?: number | null };
+
+function AskAI() {
+  const toast = useToast();
+  const { lang, t } = useLang();
+  const [qa, setQa] = useState<QA[] | null>(null);
+  const [q, setQ] = useState("");
+  const [waiting, setWaiting] = useState<{ id: string; question: string; since: number } | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await fetch("/api/ai-ask", { cache: "no-store" });
+    if (r.ok) setQa((await r.json()).qa ?? []);
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, waiting ? 3000 : 60000);
+    return () => clearInterval(t);
+  }, [load, waiting]);
+  useEffect(() => {
+    if (!waiting) return;
+    if (qa?.some((x) => x.id === waiting.id)) setWaiting(null);
+    else if (Date.now() - waiting.since > 150e3) { setWaiting(null); toast("info", t("noAnswer"), t("tryAgain")); }
+  }, [qa, waiting, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ask = async (text: string) => {
+    const question = text.trim();
+    if (question.length < 3 || waiting) return;
+    const r = await fetch("/api/ai-ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, lang }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { toast("error", j.error ?? t("sendFail")); return; }
+    setWaiting({ id: j.id, question, since: Date.now() }); setQ("");
+  };
+
+  return (
+    <section className="card px-5 py-4">
+      <div className="mb-3 flex items-start gap-3">
+        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-subtle text-muted"><Icon name="spark" size={16} /></span>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold tracking-tight">{t("ask")}</h2>
+          <p className="text-[13px] text-muted">{t("askDesc")}</p>
+        </div>
+      </div>
+      <form onSubmit={(e) => { e.preventDefault(); ask(q); }} className="flex flex-col gap-2 sm:flex-row">
+        <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={500} disabled={!!waiting}
+          placeholder={t("askPh")} aria-label={t("ask")}
+          className="h-10 flex-1 rounded-lg border border-line bg-panel px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--ring)]" />
+        <Button type="submit" icon="spark" loading={!!waiting} disabled={q.trim().length < 3}>{t("askBtn")}</Button>
+      </form>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {EXAMPLES[lang].map((e) => (
+          <button key={e} type="button" disabled={!!waiting} onClick={() => ask(e)}
+            className="rounded-full border border-line bg-subtle/60 px-2.5 py-1 text-xs text-muted hover:text-fg disabled:opacity-50">{e}</button>
+        ))}
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {waiting && (
+          <div className="rounded-xl border border-line px-4 py-3">
+            <p className="text-sm font-medium">{waiting.question}</p>
+            <p className="mt-2 flex items-center gap-2 text-sm text-muted"><Spinner size={13} />{t("analysingData")}</p>
+          </div>
+        )}
+        {qa === null ? <div className="grid place-items-center py-6"><Spinner /></div>
+          : qa.length === 0 && !waiting ? <p className="text-sm text-muted">{t("noQ")}</p>
+          : qa.slice(0, 10).map((x) => (
+            <details key={x.id} open={x.id === qa[0]?.id} className="group rounded-xl border border-line px-4 py-3">
+              <summary className="flex cursor-pointer list-none items-start gap-3">
+                <span className="flex-1 text-sm font-medium">{x.question}</span>
+                <span className="shrink-0 text-[11px] text-muted">{date(x.asked_at)} · {time(x.asked_at)}</span>
+              </summary>
+              <div className="mt-3 border-t border-line pt-3">
+                {x.status === "ok" ? <Md text={x.answer} /> : <p className="text-sm text-muted">{x.answer}</p>}
+              </div>
+            </details>
+          ))}
+      </div>
+    </section>
   );
 }

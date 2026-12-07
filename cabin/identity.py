@@ -4,6 +4,9 @@ Evidence (no single cue is required):
   * body + clothing  - OpenCV Zoo person ReID (Youtu, Apache-2.0) + HSV clothing colours  (reid.py)
   * face             - YuNet detector (MIT) + SFace recogniser (Apache-2.0), only when a face is visible
   * gender estimate  - from Cabin Monitor's estimator; two confident, DIFFERENT estimates count against a match
+  * place             - where the person was last seen. Office staff come back to the same desk: reappearing
+                       on the same spot soon after vanishing is strong evidence; appearing far away a few
+                       seconds after vanishing is evidence against.
 Posture is not used: the same person sits, stands and leans.
 
 Usage (per analysed frame, per tracked person):
@@ -50,7 +53,8 @@ class FaceID:
 
 class IdentityManager:
     def __init__(self, base, store_dir, samples=4, wait_s=10.0, match=0.70, margin=0.05,
-                 face_same=0.40, face_diff=0.20, gender_veto=0.8, active_s=2.0, log=None):
+                 face_same=0.40, face_diff=0.20, gender_veto=0.8, active_s=2.0, min_age_s=8.0, min_crop_px=64,
+                 lost_s=90.0, lost_match=0.62, log=None):
         base = Path(base)
         self.body = ReID(base / "models/reid/person_reid_youtu_2021nov.onnx", store_dir)  # features() only
         fd, fr = base / "models/face/face_detection_yunet_2023mar.onnx", base / "models/face/face_recognition_sface_2021dec.onnx"
@@ -59,6 +63,8 @@ class IdentityManager:
         self.samples, self.wait_s, self.match, self.margin = samples, wait_s, match, margin
         self.face_same, self.face_diff, self.gender_veto = face_same, face_diff, gender_veto
         self.active_s = active_s
+        self.min_age_s, self.min_crop_px = min_age_s, min_crop_px      # no number for flicker tracks / tiny crops
+        self.lost_s, self.lost_match = lost_s, lost_match              # just-lost person: accept a slightly lower score
         self.log = log
         self.tracks = {}      # track_id -> {"first","last","fetched","body":[],"face":[],"gender","no","score"}
         self.people = {}      # person_no -> {"body":[], "face":[], "gender":{label,conf}|None, "tracks": set()}
@@ -66,18 +72,24 @@ class IdentityManager:
         self._load()
 
     # ---------------------------------------------------------------- per frame
-    def observe(self, tid, crop, now=None, gender=None, every_s=1.5, refresh_s=30.0):
+    def observe(self, tid, crop, now=None, gender=None, every_s=1.5, refresh_s=30.0, box=None):
         """Call for every tracked person. Takes a photo sample at most every `every_s` seconds
         while identifying, then every `refresh_s` to keep the appearance up to date."""
         now = time.time() if now is None else now
         self._roll_day()
         st = self.tracks.setdefault(tid, {"first": now, "last": now, "fetched": 0.0, "body": [], "face": [],
-                                          "gender": None, "no": None, "score": None})
+                                          "gender": None, "no": None, "score": None, "pos0": None, "pos": None})
         st["last"] = now
+        if box is not None:
+            pos = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, max(1.0, box[3] - box[1]))
+            st["pos"] = pos
+            st["pos0"] = st["pos0"] or pos
+            if st["no"] is not None:
+                self.people[st["no"]]["pos"], self.people[st["no"]]["seen"] = pos, now
         if gender and gender.get("label") not in (None, "unknown", "unsure") and (gender.get("conf") or 0) >= 0.7:
             st["gender"] = gender
         interval = every_s if st["no"] is None else refresh_s
-        if crop is not None and now - st["fetched"] >= interval:
+        if crop is not None and crop.shape[0] >= self.min_crop_px and now - st["fetched"] >= interval:
             st["fetched"] = now
             f = self.body.features(crop)
             if f is not None:
@@ -88,7 +100,7 @@ class IdentityManager:
                     st["face"].append(fe)
             if st["no"] is not None:                      # keep the person's gallery fresh
                 self._add(st["no"], st, keep_last=True)
-        if st["no"] is None and st["body"] and (len(st["body"]) >= self.samples or now - st["first"] >= self.wait_s):
+        if st["no"] is None and len(st["body"]) >= self.samples and now - st["first"] >= self.min_age_s:
             self._assign(tid, st)
         return st["no"]
 
@@ -104,6 +116,7 @@ class IdentityManager:
         st = self.tracks.pop(tid, None)
         if st and st["no"] is not None:
             self.people[st["no"]]["tracks"].discard(tid)
+            self.people[st["no"]]["seen"] = st["last"]
             self._save()
 
     # ---------------------------------------------------------------- matching
@@ -121,6 +134,16 @@ class IdentityManager:
                 score -= 0.25; why.append(f"face differs {fc:.2f}")
             else:
                 why.append(f"face unclear {fc:.2f}")
+        if p.get("pos") and st.get("pos0"):
+            gap = st["first"] - p.get("seen", 0)
+            (x0, y0, h0), (x1, y1, h1) = p["pos"], st["pos0"]
+            d = ((x0 - x1) ** 2 + (y0 - y1) ** 2) ** 0.5 / max(h0, h1)       # distance in body heights
+            if d < 0.5 and gap < 60:
+                score += 0.15; why.append(f"same spot {gap:.0f}s after leaving it")
+            elif d < 0.5 and gap < 900:
+                score += 0.08; why.append("same spot as before")
+            elif d > 2.5 and gap < 15:
+                score -= 0.10; why.append("too far away for so short a gap")
         g1, g2 = st["gender"], p["gender"]
         if g1 and g2 and g1["label"] != g2["label"]:
             if min(g1["conf"], g2["conf"]) >= self.gender_veto:
@@ -139,12 +162,16 @@ class IdentityManager:
         cands.sort(key=lambda c: -c[0][0])
         best = cands[0] if cands else None
         second = cands[1][0][0] if len(cands) > 1 else -1
-        if best and best[0][0] >= self.match and best[0][0] - second >= self.margin:
+        lost_recently = best and now - self.people[best[1]].get("seen", 0) < self.lost_s
+        accept = best and (
+            (best[0][0] >= self.match and (best[0][0] - second >= self.margin or best[0][0] >= self.match + 0.06))
+            or (lost_recently and best[0][0] >= self.lost_match and best[0][0] - second >= 0.02))
+        if accept:
             no, score, why, back = best[1], best[0][0], best[0][1], True
         else:
             no = max(self.people, default=0) + 1
             score, why, back = (best[0][0], best[0][1], False) if best else (None, [], False)
-            self.people[no] = {"body": [], "face": [], "gender": None, "tracks": set()}
+            self.people[no] = {"body": [], "face": [], "gender": None, "tracks": set(), "pos": st.get("pos"), "seen": now}
         st["no"], st["score"] = no, (round(score, 3) if score is not None else None)
         for old_tid in [t for t in self.people[no]["tracks"] if t != tid]:
             self.tracks.pop(old_tid, None)                          # their earlier, stale track
@@ -176,7 +203,7 @@ class IdentityManager:
             self.day, self.people, self.tracks = today, {}, {}
 
     def _save(self):
-        data = {str(no): {"gender": p["gender"], "body": [{"body": s["body"].tolist(), "col": s["col"].tolist()} for s in p["body"]],
+        data = {str(no): {"gender": p["gender"], "pos": p.get("pos"), "seen": p.get("seen"), "body": [{"body": s["body"].tolist(), "col": s["col"].tolist()} for s in p["body"]],
                           "face": [f.tolist() for f in p["face"]]} for no, p in self.people.items()}
         tmp = self._file().with_suffix(".tmp")
         tmp.write_text(json.dumps(data))
@@ -187,7 +214,7 @@ class IdentityManager:
         if f.exists():
             try:
                 for no, p in json.loads(f.read_text()).items():
-                    self.people[int(no)] = {"gender": p["gender"], "tracks": set(),
+                    self.people[int(no)] = {"gender": p["gender"], "tracks": set(), "pos": p.get("pos"), "seen": p.get("seen") or 0,
                                             "body": [{"body": np.array(s["body"], np.float32), "col": np.array(s["col"], np.float32)} for s in p["body"]],
                                             "face": [np.array(x, np.float32) for x in p["face"]]}
             except Exception:

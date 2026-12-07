@@ -3,8 +3,8 @@
 What it does
   1. Every 20 s it reads what each AI camera currently sees (people, posture, activity, talking, objects) from the
      local camera servers. Only these text facts are kept, in pcedge/reports/samples-YYYY-MM-DD.jsonl. No pictures.
-  2. Every half hour (:00 and :30), or when someone presses "Generate now" on the website, it turns the last
-     30 minutes (or the day so far) into TEAM-LEVEL numbers per room and asks an AI model (OpenRouter) for an
+  2. Every hour in office time (reports at 11:00 ... 18:00 cover 10:00-18:00), or when someone presses
+     "Generate now" on the website, it turns the last hour (or the day so far) into TEAM-LEVEL numbers per room and asks an AI model (OpenRouter) for an
      organisational-behaviour report.
   3. The report is stored in the private Supabase Storage bucket "ai-reports"; the website's AI reports page reads it.
 
@@ -12,7 +12,7 @@ Privacy: only room/team totals and percentages go to the AI. No person numbers, 
 for individuals. Keys come from the project .env (OPENROUTER_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).
 
     cabin\\.venv\\Scripts\\python.exe pcedge\\ai_reports.py            (start.ps1 starts it)
-    cabin\\.venv\\Scripts\\python.exe pcedge\\ai_reports.py --now      (one report of the last 30 min, then exit)
+    cabin\\.venv\\Scripts\\python.exe pcedge\\ai_reports.py --now      (one report of the last hour, then exit)
 """
 import argparse
 import collections
@@ -98,7 +98,7 @@ def get(url):
 
 CATS = [("computer work", ("laptop", "typing", "keyboard", "computer", "monitor", "screen")),
         ("phone", ("phone",)),
-        ("conversation", ("talk", "discuss", "meeting")),
+        ("conversation", ("talk", "discuss", "meeting", "group")),
         ("eating / drinking", ("eat", "drink")),
         ("reading / writing", ("read", "writ", "book"))]
 
@@ -164,50 +164,104 @@ def pct(a, b):
     return round(100 * a / b, 1) if b else 0.0
 
 
+def room_names():
+    """Camera key -> (room, view). Cameras named "Development (view 2)" belong to the room "Development":
+    several cameras on one room are combined, never added up."""
+    try:
+        cams, _ = cameras()
+    except Exception:
+        return {}
+    out = {}
+    for k, c in cams.items():
+        m = re.match(r"^(.*?)\s*\(view (\d+)\)$", c["name"])
+        out[k] = (m.group(1), c["name"]) if m else (c["name"], c["name"])
+    return out
+
+
 def aggregate(samples, t0, t1):
+    names = room_names()
     rooms = collections.defaultdict(list)
     for s in samples:
-        rooms[s["room"]].append(s)
+        rooms[names.get(s["cam"], (s["room"],))[0]].append(s)
     out = {}
     for room, ss in sorted(rooms.items()):
         ss.sort(key=lambda s: s["t"])
+        views = sorted({names.get(s["cam"], (room, s["room"]))[1] for s in ss})
         obs = [p for s in ss for p in s["p"]]
-        n = [s["n"] for s in ss]
+        # one moment = one 20-second sample slot; with several views of one room the head-count is the
+        # LARGEST view at that moment (the same people are seen from both sides), objects likewise
+        slots = collections.defaultdict(list)
+        for s in ss:
+            slots[s["t"] // SAMPLE_S].append(s)
+        moments = []
+        for k in sorted(slots):
+            g = slots[k]
+            objs_m = collections.Counter()
+            for s in g:
+                for o, v in s["obj"].items():
+                    objs_m[o] = max(objs_m[o], v)
+            moments.append({"t": k * SAMPLE_S, "n": max(s["n"] for s in g), "obj": objs_m,
+                            "standing": max(sum(p["post"] == "standing" for p in s["p"]) for s in g)})
+        n = [m["n"] for m in moments]
         post, cat = collections.Counter(p["post"] for p in obs), collections.Counter(p["cat"] for p in obs)
-        buckets = collections.defaultdict(list)
+        buckets, mb = collections.defaultdict(list), collections.defaultdict(list)
         for s in ss:
             buckets[(s["t"] - t0) // 600].append(s)                       # 10-minute steps
+        for m in moments:
+            mb[(m["t"] - t0) // 600].append(m)
         timeline = []
         for b, bs in sorted(buckets.items()):
             bo = [p for s in bs for p in s["p"]]
             bc = collections.Counter(p["cat"] for p in bo)
             top = bc.most_common(1)
+            bm = mb.get(b) or [{"n": 0}]
             timeline.append({"from": dt.datetime.fromtimestamp(t0 + b * 600, IST).strftime("%H:%M"),
-                             "avg_people": round(sum(s["n"] for s in bs) / len(bs), 1),
-                             "peak_people": max(s["n"] for s in bs),
+                             "avg_people": round(sum(m["n"] for m in bm) / len(bm), 1),
+                             "peak_people": max(m["n"] for m in bm),
                              "standing_pct": pct(sum(p["post"] == "standing" for p in bo), len(bo)),
                              "main_activity": top[0][0] if top else "nobody in view",
                              "activity_pct": {k: pct(v, len(bo)) for k, v in bc.most_common()}})
         objs = collections.defaultdict(float)
+        for m in moments:
+            for k, v in m["obj"].items():
+                objs[k] += v / len(moments)
+        per_view = collections.defaultdict(set)
         for s in ss:
-            for k, v in s["obj"].items():
-                objs[k] += v / len(ss)
+            for p in s["p"]:
+                if p["no"]:
+                    per_view[s["cam"]].add(p["no"])
         out[room] = {
-            "minutes_observed": round((ss[-1]["t"] - ss[0]["t"] + SAMPLE_S) / 60, 1),
-            "samples": len(ss),
+            "cameras": views,
+            "minutes_observed": round((moments[-1]["t"] - moments[0]["t"] + SAMPLE_S) / 60, 1),
+            "samples": len(moments),
             "avg_fps": round(sum(s.get("fps") or 0 for s in ss) / len(ss), 1),
             "people_avg": round(sum(n) / len(n), 1), "people_peak": max(n), "people_min": min(n),
             "room_occupied_pct": pct(sum(x > 0 for x in n), len(n)),
-            "approx_distinct_people": len({p["no"] for p in obs if p["no"]}),
+            # person numbers are per camera: the room's estimate is the larger camera's count, not the sum
+            "approx_distinct_people": max((len(v) for v in per_view.values()), default=0),
             "posture_pct": {k: pct(v, len(obs)) for k, v in post.most_common()},
             "activity_pct": {k: pct(v, len(obs)) for k, v in cat.most_common()},
             "talking_pct": pct(sum(p["talk"] for p in obs), len(obs)) if any(s.get("talk_ok") for s in ss)
             else "not measured (talking detection is off on this machine)",
-            "moments_2plus_standing_pct": pct(sum(sum(p["post"] == "standing" for p in s["p"]) >= 2 for s in ss), len(ss)),
+            "moments_2plus_standing_pct": pct(sum(m["standing"] >= 2 for m in moments), len(moments)),
             "objects_avg": {k: round(v, 1) for k, v in sorted(objs.items(), key=lambda x: -x[1]) if v >= 0.3},
             "timeline_10min": timeline,
         }
     return out
+
+
+# ------------------------------------------------------------------ the office map (pcedge/office_map.yaml)
+MAP_FILE = Path(__file__).resolve().parent / "office_map.yaml"
+
+
+def office_map():
+    """The office map as compact text for the AI (re-read every time, so edits apply without a restart)."""
+    try:
+        m = yaml.safe_load(MAP_FILE.read_text(encoding="utf-8")) or {}
+        return json.dumps({k: m[k] for k in ("office", "rooms", "cameras", "ai_cameras_now") if k in m}, ensure_ascii=False)
+    except Exception as e:
+        log.warning("office map not read: %s", e)
+        return ""
 
 
 # ------------------------------------------------------------------ the AI report
@@ -244,8 +298,11 @@ def ask_ai(stats, t0, t1, kind, day_stats):
     window = f"{dt.datetime.fromtimestamp(t0, IST):%d %b %Y %H:%M} to {dt.datetime.fromtimestamp(t1, IST):%H:%M} IST"
     user = (f"Report period: {window} ({kind}).\n"
             f"Activity categories come from pose + objects near each person: 'computer work' = at a laptop/keyboard, "
-            f"'no task detected' = present but no recognisable activity.\n\n"
-            f"Numbers per room for this period:\n{json.dumps(stats, indent=1)}\n\n"
+            f"'no task detected' = present but no recognisable activity. A room listed with several 'cameras' is ONE "
+            f"room seen from several angles: its people counts already take the larger view, never the sum.\n"
+            + (f"Office map (what each camera faces; use it to interpret rooms, e.g. lunch in the Conference room is "
+               f"normal):\n{office_map()}\n" if office_map() else "") + "\n"
+            + f"Numbers per room for this period:\n{json.dumps(stats, indent=1)}\n\n"
             + (f"For context, the day so far (same format, without timeline):\n{json.dumps(day_stats, indent=1)}\n" if day_stats else ""))
     body = {"model": MODEL, "temperature": 0.3, "max_tokens": 1600, "usage": {"include": True},
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
@@ -262,6 +319,112 @@ def ask_ai(stats, t0, t1, kind, day_stats):
     return {"title": title.group(1).strip() if title else "Team behaviour report",
             "summary": summ.group(1).strip() if summ else "", "markdown": body_md, "model": res.get("model", MODEL),
             "tokens_in": u.get("prompt_tokens"), "tokens_out": u.get("completion_tokens"), "cost_usd": u.get("cost")}
+
+
+# ------------------------------------------------------------------ "Ask the AI" (questions from the website)
+# Per-person-number answers (Person 77 in Development: minutes on phone, laptop...) are OFF unless
+# ASK_PER_PERSON=1 in .env: the study's privacy rules say no individual scores or rankings, and the person
+# numbers are pseudonymous, reset daily, and not always reliable (one real person can get several numbers).
+PER_PERSON = ENV.get("ASK_PER_PERSON", "0") == "1"
+
+ASK_SYSTEM = """You answer questions about an office team's behaviour, using ONLY the camera-analysis data given
+(CCTV computer vision: people counts, posture, activity per room, in 20-second samples). Rules:
+- Answer from the data. If the data cannot answer it, say so plainly and say what could answer it.
+- "office_map" says which camera faces which room. Several cameras on one room are ONE room (never add them);
+  only the cameras in ai_cameras_now measure activity, so other rooms have no activity data.
+- Give numbers with their unit and period, and say they are camera estimates (people can be hidden, activity
+  misread, one person can get more than one Person number).
+- Never guess identities or names. Person numbers are anonymous labels per camera, reset every day.
+{person_rule}
+- Keep it short: a direct answer first, then at most 5 bullets of supporting numbers, then one line on limits.
+Write Markdown."""
+RULE_TEAM = ("- Individual questions (one person's time, who worked most, rankings) are switched off by the "
+             "organisation's privacy settings. Say that politely and answer the team/room-level version instead.")
+RULE_PERSON = ("- Per-person-number data is included. You may answer about a Person number, but never rank or judge "
+               "people, and remind that numbers can be split or merged by mistake.")
+
+
+def person_table(samples):
+    """Minutes per Person number per room, by activity (only used when ASK_PER_PERSON=1)."""
+    t = collections.defaultdict(lambda: collections.Counter())
+    for s in samples:
+        for p in s["p"]:
+            if p["no"]:
+                t[(s["room"], p["no"])][p["cat"]] += SAMPLE_S / 60
+    return [{"room": r, "person": f"Person {n}", "minutes_seen": round(sum(c.values()), 1),
+             **{k: round(v, 1) for k, v in c.most_common()}}
+            for (r, n), c in sorted(t.items()) if sum(c.values()) >= 3]
+
+
+def answer_question(req):
+    q = str(req.get("question") or "").strip()[:500]
+    qid = str(req.get("id") or int(time.time() * 1000))
+    if not re.fullmatch(r"[\w-]{6,40}", qid) or not q:
+        return
+    now = time.time()
+    day0 = dt.datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    samples = load_samples(day0, now)
+    ctx = {"now": dt.datetime.now(IST).strftime("%d %b %Y %H:%M IST"),
+           "office_map": office_map() or "not available",
+           "today_by_room": aggregate(samples, day0, now) if samples else "no camera data today",
+           "previous_days": {k: v for k, v in sorted((get_json("days.json", {}) or {}).items())[-7:]},
+           "recent_reports": [{k: m.get(k) for k in ("from", "to", "title", "summary")} for m in (get_json("index.json", []) or [])[:6]]}
+    if PER_PERSON and samples:
+        ctx["per_person_today"] = person_table(samples)
+    system = ASK_SYSTEM.format(person_rule=RULE_PERSON if PER_PERSON else RULE_TEAM)
+    rec = {"id": qid, "question": q, "asked_at": dt.datetime.now(IST).isoformat(timespec="seconds"), "per_person": PER_PERSON}
+    try:
+        if req.get("lang") == "gu":
+            system += "\n- Write the whole answer in Gujarati (ગુજરાતી). Keep numbers and room names as they are."
+        answer, cost = chat(system, f"Data:\n{json.dumps(ctx)}\n\nQuestion: {q}", max_tokens=1200)
+        rec.update(status="ok", answer=answer, model=MODEL, cost_usd=cost, lang=req.get("lang") or "en")
+    except Exception as e:
+        rec.update(status="failed", answer=f"The AI service did not answer ({str(e)[:120]}). Please try again.")
+    rec["answered_at"] = dt.datetime.now(IST).isoformat(timespec="seconds")
+    qa = [x for x in (get_json("qa.json", []) or []) if x.get("id") != qid]
+    put_json("qa.json", ([rec] + qa)[:100])
+    log.info("answered question %s (%s)", qid, rec["status"])
+
+
+def chat(system, user, max_tokens=1600, temperature=0.2):
+    body = {"model": MODEL, "temperature": temperature, "max_tokens": max_tokens, "usage": {"include": True},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    r = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(body).encode(),
+                               headers={"Authorization": "Bearer " + ENV["OPENROUTER_API_KEY"],
+                                        "Content-Type": "application/json", "X-Title": "Team behaviour reports"})
+    with urllib.request.urlopen(r, timeout=180) as resp:
+        res = json.loads(resp.read())
+    return res["choices"][0]["message"]["content"].strip(), (res.get("usage") or {}).get("cost")
+
+
+GU_SYSTEM = """Translate the JSON values from English into natural, clear Gujarati (ગુજરાતી) for office managers.
+Keep Markdown structure (##, -, **bold**) exactly. Keep numbers, %, times and room names (Development, Operation,
+Work desks...) as they are. Return ONLY a JSON object with the same keys: title, summary, markdown."""
+
+
+def to_gujarati(rep):
+    """Gujarati version of a report (title, summary, markdown), or None."""
+    src = {k: rep.get(k) or "" for k in ("title", "summary", "markdown")}
+    text, cost = chat(GU_SYSTEM, json.dumps(src, ensure_ascii=False), max_tokens=3500)
+    m = re.search(r"\{.*\}", text, re.S)
+    out = json.loads(m.group(0)) if m else None
+    if out and all(k in out for k in src):
+        return {**{k: out[k] for k in src}, "cost_usd": cost}
+    return None
+
+
+def translate_report(rid):
+    rep = get_json(f"reports/{rid}.json")
+    if not rep or rep.get("gu") or rep.get("status") != "ok":
+        return
+    rep["gu"] = to_gujarati(rep)
+    put_json(f"reports/{rid}.json", rep)
+    idx = get_json("index.json", []) or []
+    for x in idx:
+        if x.get("id") == rid and rep["gu"]:
+            x["title_gu"], x["summary_gu"] = rep["gu"]["title"], rep["gu"]["summary"]
+    put_json("index.json", idx)
+    log.info("report %s translated to Gujarati", rid)
 
 
 LOCK = threading.Lock()
@@ -284,12 +447,16 @@ def make_report(t0, t1, kind, trigger):
             stats = aggregate(samples, t0, t1)
             day0 = dt.datetime.fromtimestamp(t1, IST).replace(hour=0, minute=0, second=0).timestamp()
             day_stats = None
-            if kind != "today" and t0 - day0 > 1800:
+            if kind != "today" and t0 - day0 > PERIOD:
                 day_stats = {k: {x: y for x, y in v.items() if x != "timeline_10min"}
                              for k, v in aggregate(load_samples(day0, t1), day0, t1).items()}
             try:
                 ai = ask_ai(stats, t0, t1, kind, day_stats)
                 rep = {**meta, "status": "ok", **ai, "rooms": sorted(stats), "stats": stats}
+                try:
+                    rep["gu"] = to_gujarati(rep)                         # Gujarati version for the language switch
+                except Exception as e:
+                    log.warning("Gujarati translation failed: %s", e)
             except Exception as e:
                 log.warning("AI request failed: %s", e)
                 rep = {**meta, "status": "failed", "title": "Report could not be generated",
@@ -299,8 +466,9 @@ def make_report(t0, t1, kind, trigger):
         put_json(f"reports/{rid}.json", rep)
         idx = get_json("index.json", []) or []
         idx = [x for x in idx if x.get("id") != rid]
-        idx.insert(0, {k: rep.get(k) for k in ("id", "created_at", "trigger", "kind", "from", "to", "status", "title",
-                                               "summary", "rooms", "model", "cost_usd")})
+        idx.insert(0, {**{k: rep.get(k) for k in ("id", "created_at", "trigger", "kind", "from", "to", "status", "title",
+                                                  "summary", "rooms", "model", "cost_usd")},
+                       "title_gu": (rep.get("gu") or {}).get("title"), "summary_gu": (rep.get("gu") or {}).get("summary")})
         put_json("index.json", idx[:500])
         log.info("report %s: %s (%s)", rid, rep["title"], rep["status"])
         return rep
@@ -338,8 +506,16 @@ def dashboard_loop():
         time.sleep(120)
 
 
-def next_half_hour(t):
-    return (int(t) // 1800 + 1) * 1800
+OFFICE = (10, 18)          # office hours: hourly reports at 11:00 ... 18:00, each covering the hour before
+PERIOD = 3600
+
+
+def next_report_time(t):
+    """Next full hour inside office time (first report 11:00 for 10-11, last 18:00 for 17-18)."""
+    d = dt.datetime.fromtimestamp(t, IST).replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+    while not (OFFICE[0] < d.hour <= OFFICE[1]):
+        d += dt.timedelta(hours=1)
+    return d.timestamp()
 
 
 def requests_loop():
@@ -350,11 +526,17 @@ def requests_loop():
                 req = get_json(name, {}) or {}
                 delete([name])
                 now = time.time()
+                if req.get("type") == "ask":
+                    answer_question(req)
+                    continue
+                if req.get("type") == "translate":
+                    translate_report(str(req.get("id") or ""))
+                    continue
                 if req.get("window") == "today":
                     t0 = dt.datetime.now(IST).replace(hour=0, minute=0, second=0).timestamp()
                     make_report(t0, now, "today", "manual")
                 else:
-                    make_report(now - 1800, now, "last 30 minutes", "manual")
+                    make_report(now - PERIOD, now, "last hour", "manual")
         except Exception as e:
             log.warning("requests: %s", e)
         time.sleep(8)
@@ -366,7 +548,7 @@ def status_loop():
             t = time.time()
             put_json("status.json", {"at": dt.datetime.now(IST).isoformat(timespec="seconds"), "host": "pc",
                                      "model": MODEL, "rooms_now": sorted({r["room"] for r in take_sample()}),
-                                     "next_report": dt.datetime.fromtimestamp(next_half_hour(t), IST).strftime("%H:%M")})
+                                     "next_report": dt.datetime.fromtimestamp(next_report_time(t), IST).strftime("%H:%M")})
         except Exception as e:
             log.warning("status: %s", e)
         time.sleep(60)
@@ -374,7 +556,7 @@ def status_loop():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--now", action="store_true", help="make one report of the last 30 minutes and exit")
+    ap.add_argument("--now", action="store_true", help="make one report of the last hour and exit")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for k in ("OPENROUTER_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
@@ -382,17 +564,17 @@ def main():
             raise SystemExit(f"{R / '.env'}: {k} missing")
     if a.now:
         now = time.time()
-        rep = make_report(now - 1800, now, "last 30 minutes", "manual")
+        rep = make_report(now - PERIOD, now, "last hour", "manual")
         print(json.dumps({k: rep.get(k) for k in ("id", "status", "title", "summary", "cost_usd")}, indent=1))
         return
     for f in (sampler, requests_loop, status_loop, dashboard_loop):
         threading.Thread(target=f, daemon=True, name=f.__name__).start()
-    log.info("AI reports running: model %s, sample every %ss, report every 30 min", MODEL, SAMPLE_S)
+    log.info("AI reports running: model %s, sample every %ss, hourly reports %s:00-%s:00", MODEL, SAMPLE_S, *OFFICE)
     while True:
-        due = next_half_hour(time.time())
+        due = next_report_time(time.time())
         time.sleep(max(1, due + 10 - time.time()))
         try:
-            make_report(due - 1800, due, "last 30 minutes", "schedule")
+            make_report(due - PERIOD, due, "last hour", "schedule")
         except Exception as e:
             log.warning("scheduled report: %s", e)
 
