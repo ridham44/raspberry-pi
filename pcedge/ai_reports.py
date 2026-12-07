@@ -180,11 +180,14 @@ def aggregate(samples, t0, t1):
         timeline = []
         for b, bs in sorted(buckets.items()):
             bo = [p for s in bs for p in s["p"]]
-            top = collections.Counter(p["cat"] for p in bo).most_common(1)
+            bc = collections.Counter(p["cat"] for p in bo)
+            top = bc.most_common(1)
             timeline.append({"from": dt.datetime.fromtimestamp(t0 + b * 600, IST).strftime("%H:%M"),
                              "avg_people": round(sum(s["n"] for s in bs) / len(bs), 1),
+                             "peak_people": max(s["n"] for s in bs),
                              "standing_pct": pct(sum(p["post"] == "standing" for p in bo), len(bo)),
-                             "main_activity": top[0][0] if top else "nobody in view"})
+                             "main_activity": top[0][0] if top else "nobody in view",
+                             "activity_pct": {k: pct(v, len(bo)) for k, v in bc.most_common()}})
         objs = collections.defaultdict(float)
         for s in ss:
             for k, v in s["obj"].items():
@@ -317,6 +320,24 @@ def sampler():
         time.sleep(SAMPLE_S)
 
 
+def dashboard_loop():
+    """Every 2 minutes: today's numbers per room (10-minute steps) and one summary line per day, for the website charts."""
+    while True:
+        try:
+            now = time.time()
+            day = dt.datetime.now(IST)
+            day0 = day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+            stats = aggregate(load_samples(day0, now), day0, now)
+            put_json("today.json", {"date": f"{day:%Y-%m-%d}", "at": day.isoformat(timespec="seconds"), "rooms": stats})
+            days = get_json("days.json", {}) or {}
+            if stats:
+                days[f"{day:%Y-%m-%d}"] = {r: {k: v for k, v in s.items() if k != "timeline_10min"} for r, s in stats.items()}
+            put_json("days.json", {k: days[k] for k in sorted(days)[-60:]})
+        except Exception as e:
+            log.warning("dashboard: %s", e)
+        time.sleep(120)
+
+
 def next_half_hour(t):
     return (int(t) // 1800 + 1) * 1800
 
@@ -364,7 +385,7 @@ def main():
         rep = make_report(now - 1800, now, "last 30 minutes", "manual")
         print(json.dumps({k: rep.get(k) for k in ("id", "status", "title", "summary", "cost_usd")}, indent=1))
         return
-    for f in (sampler, requests_loop, status_loop):
+    for f in (sampler, requests_loop, status_loop, dashboard_loop):
         threading.Thread(target=f, daemon=True, name=f.__name__).start()
     log.info("AI reports running: model %s, sample every %ss, report every 30 min", MODEL, SAMPLE_S)
     while True:

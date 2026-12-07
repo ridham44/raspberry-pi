@@ -10,9 +10,9 @@ export default function NotFound() {
       </span>
       <p className="mt-4 text-sm font-medium text-accent">404</p>
       <h1 className="mt-1 text-2xl font-semibold tracking-tight">Page not found</h1>
-      <p className="mt-2 max-w-sm text-sm text-muted">This page does not exist. Head back to the live overview.</p>
-      <Link href="/" className={buttonClass("primary", "md", "mt-6")}>
-        <Icon name="activity" size={16} />Go to Live overview
+      <p className="mt-2 max-w-sm text-sm text-muted">This page does not exist. Head back to all cameras.</p>
+      <Link href="/cameras" className={buttonClass("primary", "md", "mt-6")}>
+        <Icon name="grid" size={16} />Go to All cameras
       </Link>
     </div>
   );

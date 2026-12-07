@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { supabase, CAMERAS, GATEWAY_DEVICE, MAX_AI, setCamera } from "@/lib/supabase";
+import { supabase, CAMERAS, GATEWAY_DEVICE, MAX_AI } from "@/lib/supabase";
 import PageHeader from "@/components/ui/PageHeader";
 import { MetaChip } from "@/components/StatusPill";
 import Button from "@/components/ui/Button";
@@ -222,7 +222,6 @@ function Viewer({ cam, base, running, hasSnap, onClose }: { cam: (typeof CAMERAS
               ))}
             </div>
           )}
-          {running && <Button size="sm" variant="outline" icon="arrowRight" onClick={() => setCamera(cam.id, "/")}>Open dashboard</Button>}
           <Button size="sm" variant="ghost" icon="maximize" onClick={() => box.current?.requestFullscreen?.().catch(() => {})}>Full screen</Button>
           <Button size="sm" variant="ghost" icon="x" onClick={onClose} aria-label="Close" />
         </div>

@@ -19,11 +19,11 @@ export async function GET(req: NextRequest) {
     const rep = await readJson(`reports/${id}.json`);
     return rep ? NextResponse.json(rep) : NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  const [index, status, pending] = await Promise.all([
-    readJson("index.json"), readJson("status.json"),
+  const [index, status, today, days, pending] = await Promise.all([
+    readJson("index.json"), readJson("status.json"), readJson("today.json"), readJson("days.json"),
     adminClient().storage.from(BUCKET).list("requests", { limit: 20 }).then((r) => (r.data ?? []).filter((o) => o.name.endsWith(".json")).length),
   ]);
-  return NextResponse.json({ reports: index ?? [], status, pending });
+  return NextResponse.json({ reports: index ?? [], status, today, days: days ?? {}, pending });
 }
 
 // POST /api/ai-reports {"window": "30m" | "today"} -> asks the PC to generate a report now

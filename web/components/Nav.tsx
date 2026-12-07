@@ -9,7 +9,6 @@ import { StatusDot } from "@/components/ui/Badge";
 
 const links: { href: string; label: string; icon: IconName; hint: string }[] = [
   { href: "/cameras", label: "All cameras", icon: "grid", hint: "Every camera side by side" },
-  { href: "/", label: "Live", icon: "activity", hint: "People, objects and activity" },
   { href: "/live-pi", label: "Live Pi", icon: "cpu", hint: "AI output from the Raspberry Pi" },
   { href: "/live-pc", label: "Live PC", icon: "cpu", hint: "AI output from the office PC" },
   { href: "/reports", label: "AI reports", icon: "file", hint: "Team behaviour reports written by AI" },
