@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
-    "next": "15.5.29",
+    "next": "16.5.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "^2.15.4"
