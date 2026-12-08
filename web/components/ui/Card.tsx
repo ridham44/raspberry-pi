@@ -10,11 +10,11 @@ export function CardHeader({ title, description, icon, count, actions, className
   actions?: React.ReactNode; className?: string;
 }) {
   return (
-    <div className={`flex flex-wrap items-start gap-x-4 gap-y-3 px-5 pt-4 pb-3 ${className}`}>
+    <div className={`flex flex-wrap items-start gap-x-4 gap-y-3 px-5 pt-5 pb-4 ${className}`}>
       <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
         {icon && (
-          <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-subtle text-muted">
-            <Icon name={icon} size={16} />
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
+            <Icon name={icon} size={17} />
           </span>
         )}
         <div className="min-w-0">

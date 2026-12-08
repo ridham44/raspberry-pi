@@ -59,7 +59,13 @@ def main():
                               ("NVR_PASSWORD", "nvr_pw"), ("DEVICE_KEY_GATEWAY", "gateway_key")) if not S[v]]
     if missing:
         sys.exit(f"{R / '.env'}: add {', '.join(missing)}")
-    pose_ov, obj_ov = OV / "yolo11n-pose_office_openvino_model", OV / "yolo11n_office_openvino_model"
+    # pose: YOLO11s (body points mAP50 0.79 vs 0.56 for the office n, Kaggle test 7 Dec 2026; on this PC only
+    # ~15-45 ms more per frame). Export once: YOLO("yolo11s-pose.pt").export(format="openvino", imgsz=640) in OV.
+    # Objects: the office-tuned n (beats the standard s detector on laptops/phones at a third of the cost).
+    pose_ov = OV / "yolo11s-pose_openvino_model"
+    if not pose_ov.exists():
+        pose_ov = OV / "yolo11n-pose_office_openvino_model"
+    obj_ov = OV / "yolo11n_office_openvino_model"
     if not pose_ov.exists() or not obj_ov.exists():
         sys.exit("OpenVINO models missing: run  python obstudy/tools/benchmark.py --images finetune/ds/pose/images/val --backend openvino  once")
 

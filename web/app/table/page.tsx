@@ -148,7 +148,7 @@ export default function TablePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Smart table" description="Table state, food, who is seated and meals: detected live by the camera."
+      <PageHeader title="Smart table" icon="utensils" eyebrow="Live table monitoring" description="Table state, food, who is seated and meals: detected live by the camera."
         meta={<>
           <StatusPill online={online} lastMs={lastMs} now={now} />
           {rows.length > 0 && <Badge tone="neutral" icon="table">{rows.length} table{rows.length > 1 ? "s" : ""} monitored</Badge>}

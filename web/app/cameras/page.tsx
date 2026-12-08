@@ -7,6 +7,8 @@ import Button from "@/components/ui/Button";
 import Icon from "@/components/ui/Icon";
 import { Spinner } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import Switch from "@/components/ui/Switch";
+import Segmented from "@/components/ui/Segmented";
 
 type GwCam = { key: string; name: string; device: string; ai: boolean; can_ai: boolean; snap_age: number | null; snap_err: string | null; has_snap: boolean };
 type Gw = { cams: GwCam[]; max_ai: number; mem_free_mb: number; temp: number | null };
@@ -123,19 +125,20 @@ export default function CamerasPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="All cameras" description="Every office camera. Turn AI on for up to 4 of them; the rest are shown as snapshots."
+      <PageHeader title="All cameras" icon="grid" eyebrow={`${CAMERAS.length} office cameras`}
+        description={`Every office camera. Turn AI on for up to ${maxAi} of them; the rest are shown as snapshots.`}
         meta={<>
           <MetaChip tone={gwOnline ? undefined : "bad"}><Icon name={gwOnline ? "camera" : "wifiOff"} size={13} />
             {gwOnline ? `${(gw?.cams ?? []).filter((c) => c.snap_age != null && c.snap_age < 30).length} cameras live` : "Camera gateway offline"}</MetaChip>
           <MetaChip><Icon name="spark" size={13} />AI on {aiNow.length} of max {maxAi}</MetaChip>
-          {gw?.temp != null && <MetaChip tone={gw.temp >= 82 ? "bad" : undefined}><Icon name="thermo" size={13} />Pi {gw.temp} °C</MetaChip>}
+          {gw?.temp != null && gw.temp > 0 && <MetaChip tone={gw.temp >= 82 ? "bad" : undefined}><Icon name="thermo" size={13} />{gw.temp} °C</MetaChip>}
         </>} />
 
       {(dirty || applying) && (
-        <div className="card flex flex-wrap items-center gap-3 px-5 py-3.5">
-          <Icon name="spark" size={18} className="text-accent" />
+        <div className="card fade-up flex flex-wrap items-center gap-3 border-accent/30 bg-accent/[0.04] px-5 py-3.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent/10 text-accent"><Icon name="spark" size={16} /></span>
           <p className="flex-1 text-sm">
-            {applying ? "Switching AI on the Pi… each camera takes about 10 s to start."
+            {applying ? "Switching AI on… each camera takes about 10 s to start."
               : <>AI will run on <b>{chosen.length ? chosen.map((k) => CAMERAS.find((c) => c.key === k)?.name).join(", ") : "no cameras"}</b>.</>}
           </p>
           {!applying && <Button variant="ghost" size="sm" onClick={() => setSel(null)}>Cancel</Button>}
@@ -143,9 +146,9 @@ export default function CamerasPage() {
         </div>
       )}
 
-      {!base && <div className="card px-5 py-8 text-sm text-muted">Waiting for the Pi&apos;s camera gateway to come online…</div>}
+      {!base && <div className="card flex items-center gap-3 px-5 py-8 text-sm text-muted"><Spinner size={14} />Waiting for the camera gateway to come online…</div>}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {CAMERAS.map((c) => {
           const g = gwCam(c.key);
           const on = chosen.includes(c.key);
@@ -156,28 +159,30 @@ export default function CamerasPage() {
           // AI cameras show the Pi's annotated live feed (boxes + "standing, on laptop"...); others the snapshot
           const src = !base ? null : running ? `${base}/ai/${c.key}/video` : g?.has_snap ? `${base}/snap/${c.key}.jpg?t=${tick}` : null;
           return (
-            <div key={c.key} className={`card overflow-hidden transition ${on ? "ring-2 ring-accent/70" : ""}`}>
-              <button type="button" onClick={() => setOpen(c.key)} className="relative block aspect-video w-full bg-black" aria-label={`Open ${c.name}`}>
+            <div key={c.key} className={`card group overflow-hidden transition-shadow duration-200 hover:shadow-md ${on ? "ring-2 ring-accent/60" : ""}`}>
+              <button type="button" onClick={() => setOpen(c.key)} className="relative block aspect-video w-full overflow-hidden bg-black" aria-label={`Open ${c.name}`}>
                 {src ? (!running && g?.has_snap ? <Snap src={src} alt={c.name} />
                   // eslint-disable-next-line @next/next/no-img-element
                   : <img src={src} alt={c.name} className="absolute inset-0 h-full w-full object-cover" />)
                   : <div className="absolute inset-0 grid place-items-center px-4 text-center text-xs text-white/60">
                       {c.key === "picam" ? "Pi camera is visible when AI is on" : "No picture"}</div>}
-                {running && <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-white"><Icon name="spark" size={11} />AI</span>}
-                {g?.has_snap && stale && <span className="absolute right-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{g?.snap_err ? "offline" : "waiting"}</span>}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/60 to-transparent" />
+                <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium text-white backdrop-blur"><Icon name="maximize" size={13} />Open</span>
+                </span>
+                {running && <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm"><Icon name="spark" size={11} />AI live</span>}
+                {g?.has_snap && stale && <span className="absolute right-2.5 top-2.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white/85 backdrop-blur">{g?.snap_err ? "offline" : "waiting"}</span>}
+                {running && fresh && (
+                  <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
+                    <Icon name="users" size={11} />{lv.in_cabin} people · {lv.objects} objects</span>)}
               </button>
-              <div className="flex items-center gap-3 px-3.5 py-2.5">
+              <div className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{c.name}</p>
-                  <p className="truncate text-xs text-muted">
-                    {running && fresh ? `${lv.in_cabin} people · ${lv.objects} objects` : running ? "AI starting…" : c.hint}
-                  </p>
+                  <p className="truncate text-sm font-semibold">{c.name}</p>
+                  <p className="truncate text-xs text-muted">{running && !fresh ? "AI starting…" : c.hint}</p>
                 </div>
-                <label className={`flex shrink-0 items-center gap-2 text-xs font-medium ${g?.can_ai === false ? "opacity-40" : "cursor-pointer"}`}>
-                  <span className="text-muted">AI</span>
-                  <input type="checkbox" role="switch" checked={on} disabled={!!applying || !gw || g?.can_ai === false}
-                    onChange={() => toggle(c.key)} className="h-4 w-4 accent-[var(--accent)]" aria-label={`AI on ${c.name}`} />
-                </label>
+                <span className="text-xs font-medium text-muted">AI</span>
+                <Switch checked={on} disabled={!!applying || !gw || g?.can_ai === false} onChange={() => toggle(c.key)} label={`AI on ${c.name}`} />
               </div>
             </div>
           );
@@ -185,8 +190,8 @@ export default function CamerasPage() {
       </div>
 
       <p className="text-xs text-muted">
-        Snapshots refresh every 5 s. AI runs on the Raspberry Pi itself; each extra AI camera slows the others down
-        (about 1 frame per second shared), so 2 cameras is the sweet spot until the AI accelerator is fitted.
+        Snapshots refresh every 5 s. AI runs on the machine that is live (office PC or Raspberry Pi); every extra AI camera
+        shares the same processor and slows the others down, so 2 cameras is the sweet spot.
       </p>
 
       {openCam && (
@@ -210,17 +215,10 @@ function Viewer({ cam, base, running, hasSnap, onClose }: { cam: (typeof CAMERAS
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={cam.name} onClick={onClose}>
       <div className="card w-full max-w-5xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-        <div className="flex flex-wrap items-center gap-2 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
           <h2 className="flex-1 text-[15px] font-semibold">{cam.name} <span className="font-normal text-muted">· {cam.hint}</span></h2>
           {running && hasSnap && (
-            <div className="inline-flex rounded-lg border border-line bg-subtle/60 p-0.5">
-              {(["ai", "snap"] as const).map((m) => (
-                <button key={m} type="button" onClick={() => setMode(m)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${mode === m ? "bg-panel text-fg ring-1 ring-line" : "text-muted"}`}>
-                  {m === "ai" ? "AI view" : "Snapshot"}
-                </button>
-              ))}
-            </div>
+            <Segmented label="View" value={mode} onChange={setMode} options={[{ value: "ai", label: "AI view" }, { value: "snap", label: "Snapshot" }]} />
           )}
           <Button size="sm" variant="ghost" icon="maximize" onClick={() => box.current?.requestFullscreen?.().catch(() => {})}>Full screen</Button>
           <Button size="sm" variant="ghost" icon="x" onClick={onClose} aria-label="Close" />

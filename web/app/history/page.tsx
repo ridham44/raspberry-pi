@@ -16,8 +16,8 @@ const axis = { fontSize: 12, fill: "var(--muted)" };
 function Legend() {
   return (
     <div className="flex items-center gap-4 text-xs text-muted">
-      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-accent" />In</span>
-      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-line-strong" />Out</span>
+      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: "var(--series-1)" }} />In</span>
+      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: "var(--series-neutral)" }} />Out</span>
     </div>
   );
 }
@@ -31,10 +31,10 @@ function Chart({ data, interval }: { data: { label: string; In: number; Out: num
           <XAxis dataKey="label" tick={axis} interval={interval} tickLine={false} axisLine={{ stroke: "var(--line)" }} />
           <YAxis tick={axis} allowDecimals={false} width={36} tickLine={false} axisLine={false} />
           <Tooltip cursor={{ fill: "var(--subtle)" }}
-            contentStyle={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 10, boxShadow: "var(--shadow-md)", fontSize: 13 }}
-            labelStyle={{ color: "var(--fg)", fontWeight: 600, marginBottom: 4 }} itemStyle={{ color: "var(--muted)" }} />
-          <Bar dataKey="In" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-          <Bar dataKey="Out" fill="var(--line-strong)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+            contentStyle={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow-lg)", fontSize: 13, padding: "8px 12px" }}
+            labelStyle={{ color: "var(--fg)", fontWeight: 600, marginBottom: 4 }} itemStyle={{ color: "var(--fg)" }} />
+          <Bar dataKey="In" fill="var(--series-1)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+          <Bar dataKey="Out" fill="var(--series-neutral)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -70,14 +70,14 @@ export default function HistoryPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="History" description="Entries and exits over time: today by hour and the last 30 days." />
+      <PageHeader title="History" icon="chart" eyebrow="Trends" description="Entries and exits over time: today by hour and the last 30 days." />
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Entries today" value={todayIns} icon="door" highlight loading={loading} />
-        <Stat label="Busiest hour today" value={busiest && busiest.In > 0 ? busiest.label : "–"} icon="clock" loading={loading}
+        <Stat label="Busiest hour today" value={busiest && busiest.In > 0 ? busiest.label : "–"} icon="clock" tone="var(--series-2)" loading={loading}
           hint={busiest && busiest.In > 0 ? `${busiest.In} entries` : "No entries yet"} />
-        <Stat label="Visits · 30 days" value={totalVisits} icon="users" loading={loading} hint={`${days.length} day${days.length === 1 ? "" : "s"} with data`} />
-        <Stat label="Average stay" value={dur(avgStay)} icon="peak" loading={loading} hint="Across the last 30 days" />
+        <Stat label="Visits · 30 days" value={totalVisits} icon="users" tone="var(--series-3)" loading={loading} hint={`${days.length} day${days.length === 1 ? "" : "s"} with data`} />
+        <Stat label="Average stay" value={dur(avgStay)} icon="peak" tone="var(--series-4)" loading={loading} hint="Across the last 30 days" />
       </div>
 
       <Card>

@@ -31,14 +31,15 @@ export default function LoginPage() {
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[var(--bg)] px-4 py-10">
-      <div className="w-full max-w-sm">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(50rem_30rem_at_50%_-10%,color-mix(in_srgb,var(--accent)_14%,transparent),transparent)]" />
+      <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/netraiq-mark-256.png" alt="NetraIQ logo" className="h-16 w-auto" />
           <h1 className="mt-4 text-2xl font-semibold tracking-tight">NetraIQ</h1>
           <p className="mt-1 text-sm text-muted">AI video analytics · sign in to the dashboard</p>
         </div>
-        <form onSubmit={submit} className="card space-y-4 p-6" noValidate>
+        <form onSubmit={submit} className="card space-y-4 p-7 shadow-lg" noValidate>
           <div className="space-y-1.5">
             <label htmlFor="u" className="text-sm font-medium">Username</label>
             <input id="u" name="username" autoComplete="username" autoFocus required value={username}

@@ -36,7 +36,7 @@ export default function HeatmapPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Occupancy heatmap" description="Where people spend time through the day — busiest seats and areas."
+      <PageHeader title="Occupancy heatmap" icon="flame" eyebrow="Today" description="Where people spend time through the day — busiest seats and areas."
         meta={<StatusPill online={online} lastMs={lastMs} now={now} label={dev?.name ?? DEVICE} />} />
 
       <Card className="overflow-hidden">

@@ -48,7 +48,7 @@ export default function VisitsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Visits" description="Every visit to the cabin, with entry and exit times."
+      <PageHeader title="Visits" icon="door" eyebrow="Entry and exit log" description="Every visit to the cabin, with entry and exit times."
         actions={<>
           <label className="sr-only" htmlFor="day">Day</label>
           <input id="day" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} className="field num" />
@@ -56,11 +56,11 @@ export default function VisitsPage() {
           <Button variant="outline" icon="download" onClick={csv} disabled={rows.length === 0}>Download CSV</Button>
         </>} />
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Visits" value={rows.length} icon="door" highlight loading={loading} />
-        <Stat label="Average time inside" value={dur(avg)} icon="clock" loading={loading} />
-        <Stat label="Longest visit" value={dur(longest)} icon="peak" loading={loading} />
-        <Stat label="Inside now" value={insideNow} icon="users" loading={loading} />
+        <Stat label="Average time inside" value={dur(avg)} icon="clock" tone="var(--series-3)" loading={loading} />
+        <Stat label="Longest visit" value={dur(longest)} icon="peak" tone="var(--series-2)" loading={loading} />
+        <Stat label="Inside now" value={insideNow} icon="users" tone="var(--series-4)" loading={loading} />
       </div>
 
       <Card className="overflow-hidden">
