@@ -143,10 +143,72 @@ def sample_file(day):
     return DATA / f"samples-{day:%Y-%m-%d}.jsonl"
 
 
-def load_samples(t0, t1):
+# ------------------------------------------------------------------ room sensors (pcedge/sensors.yaml)
+def sensors():
+    try:
+        return (yaml.safe_load((PC / "sensors.yaml").read_text(encoding="utf-8")) or {}).get("sensors") or []
+    except FileNotFoundError:
+        return []
+
+
+SENSOR_STATE = {}                       # sensor name -> {"ok": bool, "since": t}: log only when it changes
+
+
+def read_sensors():
+    """One reading per sensor: {"t", "room", "sensor", "temp_c", "humidity"}. Failed sensors are skipped."""
+    rows, now = [], round(time.time())
+    for s in sensors():
+        try:
+            d = get(s["url"])
+            ok = bool(d.get("ok")) and d.get("temp_c") is not None
+            if ok:
+                rows.append({"t": now, "room": s["room"], "sensor": s["name"], "temp_c": float(d["temp_c"]),
+                             "humidity": d.get("humidity")})
+        except Exception:
+            ok = False
+        if SENSOR_STATE.get(s["name"]) != ok:
+            SENSOR_STATE[s["name"]] = ok
+            (log.info if ok else log.warning)("sensor %s (%s): %s", s["name"], s["url"], "reading" if ok else "no reading")
+    return rows
+
+
+def env_file(day):
+    return DATA / f"env-{day:%Y-%m-%d}.jsonl"
+
+
+def env_stats(t0, t1):
+    """Room temperature/humidity for a period: averages, range and 10-minute steps (keyed like the timeline)."""
+    rows = load_samples(t0, t1, env_file)
+    by_room = collections.defaultdict(list)
+    for r in rows:
+        by_room[r["room"]].append(r)
+    out = {}
+    for room, rs in by_room.items():
+        rs.sort(key=lambda r: r["t"])
+        temps = [r["temp_c"] for r in rs]
+        hums = [r["humidity"] for r in rs if r.get("humidity") is not None]
+        steps = collections.defaultdict(list)
+        for r in rs:
+            steps[(r["t"] - t0) // 600].append(r)
+        out[room] = {
+            "sensor": "DHT11 (about +-2 C)",
+            "temp_c_avg": round(sum(temps) / len(temps), 1), "temp_c_min": min(temps), "temp_c_max": max(temps),
+            "humidity_avg": round(sum(hums) / len(hums)) if hums else None,
+            "now": {"temp_c": rs[-1]["temp_c"], "humidity": rs[-1].get("humidity"),
+                    "at": dt.datetime.fromtimestamp(rs[-1]["t"], IST).strftime("%H:%M")},
+            "_steps": {b: (round(sum(x["temp_c"] for x in v) / len(v), 1),
+                           round(sum(x["humidity"] for x in v if x.get("humidity") is not None)
+                                 / max(1, sum(x.get("humidity") is not None for x in v))))
+                       for b, v in steps.items()},
+        }
+    return out
+
+
+def load_samples(t0, t1, file_for=None):
+    file_for = file_for or sample_file
     out, d = [], dt.datetime.fromtimestamp(t0, IST).date()
     while d <= dt.datetime.fromtimestamp(t1, IST).date():
-        f = sample_file(d)
+        f = file_for(d)
         if f.exists():
             for line in f.read_text(encoding="utf-8").splitlines():
                 try:
@@ -180,6 +242,7 @@ def room_names():
 
 def aggregate(samples, t0, t1):
     names = room_names()
+    env = env_stats(t0, t1)
     rooms = collections.defaultdict(list)
     for s in samples:
         rooms[names.get(s["cam"], (s["room"],))[0]].append(s)
@@ -220,7 +283,9 @@ def aggregate(samples, t0, t1):
                              "peak_people": max(m["n"] for m in bm),
                              "standing_pct": pct(sum(p["post"] == "standing" for p in bo), len(bo)),
                              "main_activity": top[0][0] if top else "nobody in view",
-                             "activity_pct": {k: pct(v, len(bo)) for k, v in bc.most_common()}})
+                             "activity_pct": {k: pct(v, len(bo)) for k, v in bc.most_common()},
+                             **({"temp_c": env[room]["_steps"][b][0], "humidity": env[room]["_steps"][b][1]}
+                                if room in env and b in env[room]["_steps"] else {})})
         objs = collections.defaultdict(float)
         for m in moments:
             for k, v in m["obj"].items():
@@ -246,6 +311,7 @@ def aggregate(samples, t0, t1):
             "moments_2plus_standing_pct": pct(sum(m["standing"] >= 2 for m in moments), len(moments)),
             "objects_avg": {k: round(v, 1) for k, v in sorted(objs.items(), key=lambda x: -x[1]) if v >= 0.3},
             "timeline_10min": timeline,
+            **({"environment": {k: v for k, v in env[room].items() if k not in ("_steps", "now")}} if room in env else {}),
         }
     return out
 
@@ -309,6 +375,9 @@ def ask_ai(stats, t0, t1, kind, day_stats):
             f"Activity categories come from pose + objects near each person: 'computer work' = at a laptop/keyboard, "
             f"'no task detected' = present but no recognisable activity. A room listed with several 'cameras' is ONE "
             f"room seen from several angles: its people counts already take the larger view, never the sum.\n"
+            f"'environment' and the timeline's temp_c/humidity come from a room sensor (DHT11, about +-2 C). Mention "
+            f"comfort when it matters (e.g. above ~27 C or humidity above ~65%), and relate it to team activity only "
+            f"cautiously: afternoons are both warmer and the usual post-lunch dip, so one day cannot show cause.\n"
             + (f"Office map (what each camera faces; use it to interpret rooms, e.g. lunch in the Conference room is "
                f"normal):\n{office_map()}\n" if office_map() else "") + "\n"
             + f"Numbers per room for this period:\n{json.dumps(stats, indent=1)}\n\n"
@@ -494,6 +563,11 @@ def sampler():
                 with sample_file(dt.datetime.now(IST).date()).open("a", encoding="utf-8") as f:
                     for r in rows:
                         f.write(json.dumps(r) + "\n")
+            env = read_sensors()
+            if env:
+                with env_file(dt.datetime.now(IST).date()).open("a", encoding="utf-8") as f:
+                    for r in env:
+                        f.write(json.dumps(r) + "\n")
         except Exception as e:
             log.warning("sample: %s", e)
         time.sleep(SAMPLE_S)
@@ -507,7 +581,9 @@ def dashboard_loop():
             day = dt.datetime.now(IST)
             day0 = day.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
             stats = aggregate(load_samples(day0, now), day0, now)
-            put_json("today.json", {"date": f"{day:%Y-%m-%d}", "at": day.isoformat(timespec="seconds"), "rooms": stats})
+            env = {r: {k: v for k, v in e.items() if k != "_steps"} for r, e in env_stats(day0, now).items()}
+            put_json("today.json", {"date": f"{day:%Y-%m-%d}", "at": day.isoformat(timespec="seconds"), "rooms": stats,
+                                    "env": env})
             days = get_json("days.json", {}) or {}
             if stats:
                 days[f"{day:%Y-%m-%d}"] = {r: {k: v for k, v in s.items() if k != "timeline_10min"} for r, s in stats.items()}

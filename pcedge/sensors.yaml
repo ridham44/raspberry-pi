@@ -1,0 +1,9 @@
+# Room sensors read by pcedge/ai_reports.py every 20 s (team-level room conditions, no people data).
+# Each sensor is an ESP32 on the office Wi-Fi serving {"ok":true,"temp_c":26.0,"humidity":55} at /env
+# (sketch: pcedge/esp32_env/esp32_env.ino). If office-env.local does not resolve on this PC, put the board's
+# IP address instead, e.g. http://192.168.0.57/env (see the Serial Monitor, or the router's client list).
+sensors:
+  - name: dev-env
+    room: Development
+    type: DHT11          # +-2 C, whole degrees; a DHT22 / SHT31 would be finer
+    url: http://office-env.local/env
