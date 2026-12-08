@@ -25,7 +25,8 @@ LABELS = {"EMPTY_TABLE": "EMPTY TABLE", "FOOD_PRESENT_NO_PERSON": "FOOD PRESENT 
 
 # COCO food items (YOLO11n). Open-vocabulary names (YOLOE prompts) can be added in the config.
 DEFAULT_FOOD = ["banana", "apple", "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake",
-                "food", "snack", "plate of food", "biscuit", "cracker", "cookie", "sweet", "samosa", "fruit"]
+                "food", "snack", "plate of food", "biscuit", "cracker", "cookie", "sweet", "samosa", "fruit",
+                "roti", "rice"]
 # Present with meals but NOT food by themselves (an empty plate / cup is not food)
 DEFAULT_FOOD_RELATED = ["bowl", "cup", "bottle", "wine glass", "fork", "knife", "spoon", "plate", "food container",
                         "tiffin box", "lunch box"]

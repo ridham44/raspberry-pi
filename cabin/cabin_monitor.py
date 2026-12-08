@@ -67,7 +67,9 @@ SKELETON = [(LSHO, RSHO), (LSHO, LELB), (LELB, LWRI), (RSHO, RELB), (RELB, RWRI)
 NEAR_OBJECTS = {"cell phone": "on phone", "laptop": "on laptop", "keyboard": "typing", "mouse": "using computer",
                 "cup": "drinking", "bottle": "drinking", "wine glass": "drinking", "book": "reading",
                 "sandwich": "eating", "pizza": "eating", "donut": "eating", "banana": "eating", "apple": "eating",
-                "cake": "eating", "fork": "eating", "spoon": "eating", "remote": "using remote", "scissors": "using scissors"}
+                "cake": "eating", "fork": "eating", "spoon": "eating", "remote": "using remote", "scissors": "using scissors",
+                # kitchen (lunch time): heating a tiffin, washing a box, getting something from the fridge
+                "microwave": "using microwave", "sink": "at sink", "refrigerator": "at fridge"}
 # MoViNet labels that make sense in a cabin / office (others are ignored as noise)
 CABIN_ACTIONS = {"typing", "using computer", "texting", "talking on cell phone", "writing", "reading book",
                  "reading newspaper", "drinking", "eating burger", "eating chips", "eating doughnuts", "yawning",
@@ -280,6 +282,7 @@ class Person:
         ("on phone", "Looking at phone"), ("texting", "Looking at phone"), ("looking at phone", "Looking at phone"),
         ("typing", "Typing"), ("on laptop", "Working on laptop"), ("using computer", "Working on computer"),
         ("eating", "Eating"), ("dining", "Eating"), ("drinking", "Drinking"),
+        ("using microwave", "Using microwave"), ("at sink", "At the sink"), ("at fridge", "At the fridge"),
         ("reading", "Reading"), ("writing", "Writing"), ("yawning", "Yawning"), ("stretching", "Stretching"),
         ("laughing", "Laughing"), ("clapping", "Clapping"), ("applauding", "Clapping"),
         ("waving", "Waving"), ("pointing", "Pointing"), ("shaking hands", "Shaking hands"),
@@ -360,7 +363,9 @@ TBL.setdefault("rules", {})["store_dir"] = str(BASE / "table_refs")
 TMON = TM.TableMonitor(TBL, table_event) if TBL.get("enabled") else None
 table_cache = {"t": 0.0, "dets": []}   # last table-crop detections (reused between scans)
 yoloe_cache = {"t": 0.0, "dets": [], "model": None, "tried": False}   # open-vocabulary food/plate detector
-YOLOE_RENAME = {"phone": "cell phone", "paper plate": "plate"}
+YOLOE_RENAME = {"phone": "cell phone", "paper plate": "plate",
+                # lunch words (models/yoloe/yoloe-11s-lunch.pt) -> names table_monitor knows
+                "steel lunch box": "tiffin box", "steel plate": "plate", "glass": "cup", "water bottle": "bottle"}
 
 
 def yoloe_model():
@@ -374,7 +379,10 @@ def yoloe_model():
         if TBL.get("yoloe", True) and path.exists():
             try:
                 from ultralytics import YOLO, YOLOE
-                yoloe_cache["model"] = YOLOE(str(path)) if "yoloe" in path.name else YOLO(str(path))
+                if path.is_dir():                              # OpenVINO export (words already built in, ~6x faster)
+                    yoloe_cache["model"] = YOLO(str(path), task="segment" if "seg" in path.name or "yoloe" in path.name else "detect")
+                else:
+                    yoloe_cache["model"] = YOLOE(str(path)) if "yoloe" in path.name else YOLO(str(path))
                 log.info("[ok]  YOLOE table detector loaded (%s)", ", ".join(list(yoloe_cache["model"].names.values())[:8]))
             except Exception as e:
                 log.warning("[--]  YOLOE NOT available: %s", e)

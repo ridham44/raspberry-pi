@@ -24,10 +24,10 @@ type Room = { minutes_observed: number; samples: number; people_avg: number; peo
   posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[];
   by_temp?: Record<string, TempBin> };
 type TempBin = { minutes: number; obs: number; computer_work_pct: number; conversation_pct: number; standing_pct: number; people_avg: number };
-type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; kind: string; from: string; to: string;
+export type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; kind: string; from: string; to: string;
   status: "ok" | "failed" | "no_data"; title: string; summary: string; rooms: string[]; model?: string; cost_usd?: number | null;
   title_gu?: string | null; summary_gu?: string | null };
-type Report = Meta & { markdown: string; stats?: Record<string, Room>; gu?: { title: string; summary: string; markdown: string } | null };
+export type Report = Meta & { markdown: string; stats?: Record<string, Room>; gu?: { title: string; summary: string; markdown: string } | null };
 type Status = { at: string; model: string; rooms_now: string[]; next_report: string } | null;
 type Today = { date: string; at: string; rooms: Record<string, Room>; env?: Record<string, Env> } | null;
 type Row = Record<string, number | string>;
@@ -162,7 +162,21 @@ function Md({ text }: { text: string }) {
     p.startsWith("**") && p.endsWith("**") ? <b key={i} className="font-semibold">{p.slice(2, -2)}</b> : <span key={i}>{p.replace(/\*([^*]+)\*/g, "$1")}</span>);
   const out: React.ReactNode[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
+  let table: string[][] | null = null;                                  // Markdown table rows (| a | b |)
+  const flushTable = () => {
+    if (!table) return;
+    const [head, ...body] = table;
+    out.push(
+      <div key={out.length} className="overflow-x-auto rounded-xl ring-1 ring-line">
+        <table className="w-full text-[13px]">
+          <thead className="bg-subtle text-left text-muted"><tr>{head.map((c, i) => <th key={i} className="px-3 py-2 font-medium">{inline(c)}</th>)}</tr></thead>
+          <tbody>{body.map((r, i) => <tr key={i} className="border-t border-line">{r.map((c, j) => <td key={j} className={`px-3 py-2 ${j ? "num" : "font-medium"}`}>{inline(c)}</td>)}</tr>)}</tbody>
+        </table>
+      </div>);
+    table = null;
+  };
   const flush = () => {
+    flushTable();
     if (!list) return;
     const L = list.ordered ? "ol" : "ul";
     out.push(<L key={out.length} className={`ml-5 space-y-1.5 marker:text-faint ${list.ordered ? "list-decimal" : "list-disc"}`}>{list.items.map((x, i) => <li key={i}>{inline(x)}</li>)}</L>);
@@ -170,6 +184,13 @@ function Md({ text }: { text: string }) {
   };
   for (const raw of text.split("\n")) {
     const line = raw.trimEnd();
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue;                 // the |---|---| separator line
+      if (list) { const keep: string[][] | null = table; table = null; flush(); table = keep; }
+      (table ??= []).push(line.trim().slice(1, -1).split("|").map((c) => c.trim()));
+      continue;
+    }
+    flushTable();
     const b = line.match(/^\s*[-*•]\s+(.*)/), n = line.match(/^\s*\d+[.)]\s+(.*)/), h = line.match(/^(#{1,4})\s+(.*)/);
     if (b || n) {
       const ordered = !!n;
@@ -636,7 +657,7 @@ export default function Dashboard() {
   );
 }
 
-function ReportView({ rep, view, onReload }: { rep: Report; view: "chart" | "table"; onReload: () => void }) {
+export function ReportView({ rep, view, onReload }: { rep: Report; view: "chart" | "table"; onReload: () => void }) {
   const { lang, t } = useLang();
   const asked = useRef<string | null>(null);
   const needGu = lang === "gu" && rep.status === "ok" && !rep.gu;

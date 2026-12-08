@@ -100,7 +100,8 @@ CATS = [("computer work", ("laptop", "typing", "keyboard", "computer", "monitor"
         ("phone", ("phone",)),
         ("conversation", ("talk", "discuss", "meeting", "group")),
         ("eating / drinking", ("eat", "drink")),
-        ("reading / writing", ("read", "writ", "book"))]
+        ("reading / writing", ("read", "writ", "book")),
+        ("kitchen task", ("microwave", "sink", "fridge"))]
 
 
 def category(p):
@@ -111,6 +112,12 @@ def category(p):
     if p.get("talking"):
         return "conversation"
     return "no task detected"
+
+
+def kitchen_task(p):
+    """Which kitchen task (microwave / sink / fridge), for the lunch report's kitchen section."""
+    text = " ".join([str(p.get("doing") or "")] + [str(x) for x in p.get("near") or []]).lower()
+    return next((k for k in ("microwave", "sink", "fridge") if k in text), None)
 
 
 def take_sample():
@@ -134,9 +141,33 @@ def take_sample():
                      "talk_ok": bool((d.get("modules") or {}).get("face")),
                      "n": int(d.get("in_cabin") or len(people)),
                      "p": [{"no": p.get("person_no"), "post": p.get("posture") or "?", "cat": category(p),
-                            "talk": bool(p.get("talking"))} for p in people],
-                     "obj": (d.get("objects") or {}).get("current") or {}})
+                            "talk": bool(p.get("talking")),
+                            **({"kt": k} if (k := kitchen_task(p)) else {})} for p in people],
+                     "obj": (d.get("objects") or {}).get("current") or {},
+                     **({"tbl": tb} if (tb := table_sample(cams[key]["port"])) else {})})
     return rows
+
+
+def table_sample(port):
+    """Table monitor of a lunch camera (pcedge/slot_overrides.yaml): state, seated, eating, food on the table, and
+    each person number's sitting / meal time so far. Stored only in the local sample file; the AI gets team totals."""
+    try:
+        d = get(f"http://127.0.0.1:{port}/api/tables")
+    except Exception:
+        return None
+    if not d.get("enabled"):
+        return None
+    out = []
+    for t in d.get("tables") or []:
+        if not t.get("table_id"):                          # monitor still starting: no reading yet
+            continue
+        seats = t.get("seated") or []
+        out.append({"id": t.get("table_id"), "name": t.get("name"), "state": t.get("state"),
+                    "seated": sum(1 for x in seats if x.get("seated_now")), "eating": int(t.get("eating_count") or 0),
+                    "food": sorted(set(t.get("food_items") or [])), "related": sorted(set(t.get("food_related") or [])),
+                    "seats": [{"no": x.get("person_no"), "s": round(x.get("total_s") or 0), "meals": x.get("meals_today") or 0,
+                               "meal_s": round((x.get("meal") or {}).get("duration_s") or 0)} for x in seats]})
+    return out
 
 
 def sample_file(day):
@@ -240,6 +271,40 @@ def room_names():
     return out
 
 
+def table_stats(ss):
+    """Team-level summary of each table (lunch cameras): how full, how much eating, what food, sitting and meal times.
+    Sitting/meal times are per person number inside the table monitor, but only the distribution leaves this function."""
+    tabs = collections.defaultdict(list)
+    for x in ss:
+        for t in [t for t in x.get("tbl") or [] if t.get("id")]:
+            tabs[t["id"]].append(t)
+    out = {}
+    for tid, ts in tabs.items():
+        last = {}
+        for t in ts:                                       # latest value per person number (times only grow)
+            for z in t["seats"]:
+                if z.get("no") is not None:
+                    last[z["no"]] = z
+        sat = sorted(z["s"] / 60 for z in last.values() if z["s"] >= 60)
+        meals = sorted(z["meal_s"] / 60 for z in last.values() if z["meal_s"] >= 60)
+        food = collections.Counter(f for t in ts for f in t["food"] + t["related"])
+        med = lambda v: round(v[len(v) // 2], 1) if v else None
+        out[ts[0]["name"] or tid] = {
+            "samples": len(ts),
+            "food_on_table_pct": pct(sum(bool(t["food"]) for t in ts), len(ts)),
+            "seated_avg": round(sum(t["seated"] for t in ts) / len(ts), 1), "seated_peak": max(t["seated"] for t in ts),
+            "eating_people_avg": round(sum(t["eating"] for t in ts) / len(ts), 1),
+            "eating_people_peak": max(t["eating"] for t in ts),
+            "people_who_sat_1min_plus": len(sat),
+            "sitting_minutes": {"median": med(sat), "shortest": round(sat[0], 1) if sat else None,
+                                "longest": round(sat[-1], 1) if sat else None},
+            "meals_seen": len(meals), "meal_minutes_median": med(meals),
+            "items_seen_pct_of_time": {k: pct(v, len(ts)) for k, v in food.most_common(10)},
+            "states_pct": {k: pct(v, len(ts)) for k, v in collections.Counter(t["state"] for t in ts).most_common()},
+        }
+    return out
+
+
 def aggregate(samples, t0, t1):
     names = room_names()
     env = env_stats(t0, t1)
@@ -315,8 +380,12 @@ def aggregate(samples, t0, t1):
             "talking_pct": pct(sum(p["talk"] for p in obs), len(obs)) if any(s.get("talk_ok") for s in ss)
             else "not measured (talking detection is off on this machine)",
             "moments_2plus_standing_pct": pct(sum(m["standing"] >= 2 for m in moments), len(moments)),
+            **({"kitchen_tasks_pct_of_people_seen": {k: pct(v, len(obs)) for k, v in
+                                                     collections.Counter(p["kt"] for p in obs if p.get("kt")).most_common()}}
+               if any(p.get("kt") for p in obs) else {}),
             "objects_avg": {k: round(v, 1) for k, v in sorted(objs.items(), key=lambda x: -x[1]) if v >= 0.3},
             "timeline_10min": timeline,
+            **({"tables": table_stats(ss)} if any(x.get("tbl") for x in ss) else {}),
             **({"environment": {k: v for k, v in env[room].items() if k not in ("_steps", "now")}} if room in env else {}),
             # team work at each room temperature (whole degrees): obs = person-observations, the weight for merging days
             **({"by_temp": {str(T): {"minutes": round(a["moments"] * SAMPLE_S / 60), "obs": a["obs"],
@@ -385,6 +454,29 @@ then the report in Markdown with these sections:
 Keep the whole report under 580 words."""
 
 
+LUNCH_SYSTEM = SYSTEM.split("Output format (exactly):")[0] + """This report is about the LUNCH BREAK only. Lunch is
+recovery and social time, not work time: never judge how long people ate or talked, and never call it unproductive.
+'tables' gives the table monitor (Conference table, kitchen counters): how full, eating, food/tiffins seen, and the
+distribution of sitting and meal minutes. 'kitchen task' = at the microwave, sink or fridge. Talking comes from
+mouth movement and is missed when faces are turned away.
+
+Output format (exactly):
+TITLE: <max 10 words>
+SUMMARY: <one sentence, max 30 words>
+then Markdown with these sections:
+## Key takeaways   (3-5 bullets)
+## Lunch at a glance   (a small Markdown table, one row per room: avg people, peak, sitting %, eating %, talking %)
+## Sitting and eating   (how many sat at the table, typical sitting minutes, meals and their typical length, food and
+   tiffins seen, when the table was fullest)
+## Conversation and togetherness   (talking %, groups vs eating alone, how this changed through the hour)
+## Kitchen use   (visits, microwave/sink/fridge, standing time, likely queues at the microwave)
+## Rhythm of the hour   (10-minute timeline: arrivals, peak, leaving)
+## Organisational-behaviour reading   (lunch as recovery and social glue; shared vs solo meals; space use)
+## Suggestions for the team   (2-3 bullets about the space/schedule, e.g. microwave queue, seating)
+## Data quality and limits
+Keep the whole report under 500 words."""
+
+
 def ask_ai(stats, t0, t1, kind, day_stats):
     window = f"{dt.datetime.fromtimestamp(t0, IST):%d %b %Y %H:%M} to {dt.datetime.fromtimestamp(t1, IST):%H:%M} IST"
     user = (f"Report period: {window} ({kind}).\n"
@@ -398,8 +490,9 @@ def ask_ai(stats, t0, t1, kind, day_stats):
                f"normal):\n{office_map()}\n" if office_map() else "") + "\n"
             + f"Numbers per room for this period:\n{json.dumps(stats, indent=1)}\n\n"
             + (f"For context, the day so far (same format, without timeline):\n{json.dumps(day_stats, indent=1)}\n" if day_stats else ""))
-    body = {"model": MODEL, "temperature": 0.3, "max_tokens": 1600, "usage": {"include": True},
-            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+    body = {"model": MODEL, "temperature": 0.3, "max_tokens": 2600 if kind == "lunch" else 1600, "usage": {"include": True},
+            "messages": [{"role": "system", "content": LUNCH_SYSTEM if kind == "lunch" else SYSTEM},
+                         {"role": "user", "content": user}]}
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + ENV["OPENROUTER_API_KEY"],
                                           "Content-Type": "application/json", "X-Title": "Team behaviour reports"})
@@ -529,7 +622,8 @@ LOCK = threading.Lock()
 def make_report(t0, t1, kind, trigger):
     with LOCK:
         samples = load_samples(t0, t1)
-        rid = dt.datetime.fromtimestamp(t1, IST).strftime("%Y%m%d-%H%M%S") + ("-m" if trigger == "manual" else "")
+        rid = (dt.datetime.fromtimestamp(t1, IST).strftime("%Y%m%d-%H%M%S") + ("-lunch" if kind == "lunch" else "")
+               + ("-m" if trigger == "manual" else ""))
         meta = {"id": rid, "created_at": dt.datetime.now(IST).isoformat(timespec="seconds"), "trigger": trigger,
                 "kind": kind, "from": dt.datetime.fromtimestamp(t0, IST).isoformat(timespec="minutes"),
                 "to": dt.datetime.fromtimestamp(t1, IST).isoformat(timespec="minutes"), "host": "pc"}
@@ -543,7 +637,7 @@ def make_report(t0, t1, kind, trigger):
             stats = aggregate(samples, t0, t1)
             day0 = dt.datetime.fromtimestamp(t1, IST).replace(hour=0, minute=0, second=0).timestamp()
             day_stats = None
-            if kind != "today" and t0 - day0 > PERIOD:
+            if kind not in ("today", "lunch") and t0 - day0 > PERIOD:
                 day_stats = {k: {x: y for x, y in v.items() if x != "timeline_10min"}
                              for k, v in aggregate(load_samples(day0, t1), day0, t1).items()}
             try:
@@ -635,6 +729,11 @@ def requests_loop():
                 if req.get("type") == "translate":
                     translate_report(str(req.get("id") or ""))
                     continue
+                if req.get("window") == "lunch":
+                    d = dt.datetime.now(IST)
+                    t0 = d.replace(hour=13, minute=0, second=0, microsecond=0).timestamp()
+                    make_report(t0, min(now, t0 + 3600), "lunch", "manual")
+                    continue
                 if req.get("window") == "today":
                     t0 = dt.datetime.now(IST).replace(hour=0, minute=0, second=0).timestamp()
                     make_report(t0, now, "today", "manual")
@@ -643,6 +742,70 @@ def requests_loop():
         except Exception as e:
             log.warning("requests: %s", e)
         time.sleep(8)
+
+
+# ------------------------------------------------------------------ timed AI sessions (pcedge/ai_schedule.yaml)
+SCHED_STATE = DATA / "schedule_state.json"
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def ai_select(cams):
+    """Same as the website's AI switches: queue an 'ai_select' command for the gateway (it applies it in seconds)."""
+    dev = yaml.safe_load((PC / "nvr.yaml").read_text())["device_id"]
+    url = ENV["SUPABASE_URL"].rstrip("/") + "/rest/v1/commands"
+    h = {"apikey": ENV["SUPABASE_SERVICE_ROLE_KEY"], "Authorization": "Bearer " + ENV["SUPABASE_SERVICE_ROLE_KEY"],
+         "Content-Type": "application/json", "Prefer": "return=minimal"}
+    urllib.request.urlopen(urllib.request.Request(url, data=json.dumps(
+        {"device_id": dev, "kind": "ai_select", "params": {"cams": list(cams)}}).encode(), method="POST", headers=h), timeout=15)
+    log.info("AI cameras -> %s", cams)
+
+
+def ai_cams_now():
+    _, gport = cameras()
+    return [c["key"] for c in get(f"http://127.0.0.1:{gport}/api/cams")["cams"] if c["ai"]]
+
+
+def at(day, hhmm):
+    h, m = map(int, hhmm.split(":"))
+    return day.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def schedule_loop():
+    """Switch to a session's cameras in its window, switch back after it, then write its report.
+    State is kept in reports/schedule_state.json, so a restart in the middle of a session carries on correctly."""
+    while True:
+        try:
+            cfg = yaml.safe_load((PC / "ai_schedule.yaml").read_text(encoding="utf-8")) or {}
+            state = json.loads(SCHED_STATE.read_text()) if SCHED_STATE.exists() else {}
+            now = dt.datetime.now(IST)
+            today = f"{now:%Y-%m-%d}"
+            for s in cfg.get("sessions") or []:
+                key = f"{today}:{s['name']}"
+                st = state.get(key, {})
+                if DAYS[now.weekday()] not in s.get("days", DAYS):
+                    continue
+                t_from, t_to = at(now, s["from"]), at(now, s["to"])
+                if t_from <= now < t_to and not st.get("started"):
+                    before = ai_cams_now()
+                    ai_select(s["cams"])
+                    st.update(started=now.isoformat(timespec="seconds"), before=[c for c in before if c not in s["cams"]] or before)
+                    log.info("session %s started (before: %s)", s["name"], st["before"])
+                elif now >= t_to and st.get("started") and not st.get("ended"):
+                    rp = s.get("report")
+                    if rp:                     # report first, while the session's cameras are still running
+                        try:
+                            make_report(at(now, rp["from"]).timestamp(), at(now, rp["to"]).timestamp(),
+                                        rp.get("kind", s["name"]), "schedule")
+                        except Exception as e:
+                            log.warning("session %s report failed: %s", s["name"], e)
+                    ai_select(st.get("before") or [])
+                    st["ended"] = now.isoformat(timespec="seconds")
+                    log.info("session %s ended, AI back on %s", s["name"], st.get("before"))
+                state[key] = st
+            SCHED_STATE.write_text(json.dumps({k: v for k, v in state.items() if k[:10] >= f"{now - dt.timedelta(days=7):%Y-%m-%d}"}, indent=1))
+        except Exception as e:
+            log.warning("schedule: %s", e)
+        time.sleep(20)
 
 
 def status_loop():
@@ -670,7 +833,7 @@ def main():
         rep = make_report(now - PERIOD, now, "last hour", "manual")
         print(json.dumps({k: rep.get(k) for k in ("id", "status", "title", "summary", "cost_usd")}, indent=1))
         return
-    for f in (sampler, requests_loop, status_loop, dashboard_loop):
+    for f in (sampler, requests_loop, status_loop, dashboard_loop, schedule_loop):
         threading.Thread(target=f, daemon=True, name=f.__name__).start()
     log.info("AI reports running: model %s, sample every %ss, hourly reports %s:00-%s:00", MODEL, SAMPLE_S, *OFFICE)
     while True:
