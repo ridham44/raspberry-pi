@@ -16,7 +16,10 @@ const LangCtx = createContext<Lang>("en");
 const useLang = () => { const l = useContext(LangCtx); return { lang: l, t: (k: Key) => STR[l][k] }; };
 
 // ------------------------------------------------------------------ data shapes (written by pcedge/ai_reports.py)
-type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number> };
+type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number>;
+  temp_c?: number; humidity?: number };
+type Env = { temp_c_avg: number; temp_c_min: number; temp_c_max: number; humidity_avg: number | null;
+  now: { temp_c: number; humidity: number | null; at: string } };
 type Room = { minutes_observed: number; samples: number; people_avg: number; people_peak: number; room_occupied_pct: number; cameras?: string[];
   posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[] };
 type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; kind: string; from: string; to: string;
@@ -24,7 +27,7 @@ type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; ki
   title_gu?: string | null; summary_gu?: string | null };
 type Report = Meta & { markdown: string; stats?: Record<string, Room>; gu?: { title: string; summary: string; markdown: string } | null };
 type Status = { at: string; model: string; rooms_now: string[]; next_report: string } | null;
-type Today = { date: string; at: string; rooms: Record<string, Room> } | null;
+type Today = { date: string; at: string; rooms: Record<string, Room>; env?: Record<string, Env> } | null;
 type Row = Record<string, number | string>;
 
 // ------------------------------------------------------------------ colour follows the entity, fixed order (validated palette in globals.css)
@@ -280,6 +283,11 @@ export default function Dashboard() {
   })), [days]);
   const dailyRooms = useMemo(() => [...new Set(Object.values(days).flatMap((R) => Object.keys(R)))].sort(byRoom), [days]);
 
+  // room sensor (ESP32 + DHT11): the first room with a reading, and its 10-minute temperature line
+  const envRoom = Object.keys(today?.env ?? {}).sort(byRoom)[0];
+  const env = envRoom ? today!.env![envRoom] : undefined;
+  const envLine = envRoom ? (today?.rooms[envRoom]?.timeline_10min ?? []).filter((s) => s.temp_c != null).map((s) => ({ t: s.from, v: s.temp_c! })) : [];
+
   const online = !!status && now !== null && now - new Date(status.at).getTime() < 3 * 60e3;
   const hasToday = rooms.length > 0;
   const loading = list === null;
@@ -326,7 +334,7 @@ export default function Dashboard() {
       </header>
 
       {/* ------------------------------------------------ KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label={t("peopleInView")} icon="users" loading={loading} value={d.latest ?? "—"} hint={t("last10")}
           footer={<Sparkline data={d.total} />} />
         <Kpi label={t("peakToday")} icon="peak" tone="var(--series-2)" loading={loading} value={hasToday ? d.peak.n : "—"}
@@ -334,6 +342,9 @@ export default function Dashboard() {
         <Kpi label={t("computerWork")} icon="activity" tone="var(--series-1)" loading={loading} value={hasToday ? `${d.focus}%` : "—"}
           hint={hasToday ? `${t("standing")} ${d.standing}% · ${t("shareSeen")}` : t("shareSeen")}
           footer={hasToday ? <Meter pct={d.focus} color="var(--series-1)" /> : undefined} />
+        <Kpi label={t("roomTemp")} icon="thermo" tone="var(--series-4)" loading={loading} value={env ? `${env.now.temp_c} °C` : "—"}
+          hint={env ? `${env.now.humidity != null ? `${t("humidity")} ${env.now.humidity}% · ` : ""}${envRoom} · ${env.now.at}` : t("noSensor")}
+          footer={envLine.length > 1 ? <Sparkline data={envLine} /> : undefined} />
       </div>
 
       {/* ------------------------------------------------ people + latest insight */}

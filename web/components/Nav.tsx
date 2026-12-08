@@ -58,10 +58,10 @@ function DeviceCard() {
           </p>
         </div>
       </div>
-      {online && (s?.fps != null || s?.temp != null) && (
+      {online && (s?.fps != null || !!s?.temp) && (
         <div className="mt-2.5 flex gap-3 border-t border-line pt-2.5 text-xs text-muted">
           {s?.fps != null && <span className="num flex items-center gap-1"><Icon name="gauge" size={12} />{s.fps} fps</span>}
-          {s?.temp != null && <span className={`num flex items-center gap-1 ${s.temp >= 80 ? "text-bad" : ""}`}><Icon name="thermo" size={12} />{s.temp} °C</span>}
+          {s?.temp != null && s.temp > 0 && <span className={`num flex items-center gap-1 ${s.temp >= 80 ? "text-bad" : ""}`}><Icon name="thermo" size={12} />{s.temp} °C</span>}
         </div>
       )}
     </div>
