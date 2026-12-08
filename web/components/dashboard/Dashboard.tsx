@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import Button, { Spinner } from "@/components/ui/Button";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import Segmented from "@/components/ui/Segmented";
@@ -300,7 +300,7 @@ export default function Dashboard() {
 
   // temperature and team work through today (same 10-minute steps), and work at each temperature over all days
   const tw = useMemo(() => !envRoom ? [] : (today?.rooms[envRoom]?.timeline_10min ?? []).filter((s) => s.temp_c != null)
-    .map((s) => ({ t: s.from, temp: s.temp_c!, hum: s.humidity ?? null, cw: s.activity_pct?.["computer work"] ?? 0 })), [today, envRoom]);
+    .map((s) => ({ t: s.from, temp: s.temp_c!, hum: s.humidity ?? null, cw: Object.keys(s.activity_pct ?? {}).length ? s.activity_pct!["computer work"] ?? 0 : null })), [today, envRoom]);
   const tempRoom = envRoom ?? Object.values(days).flatMap((R) => Object.keys(R).filter((r) => R[r].by_temp))[0];
   const byTemp = useMemo(() => {
     if (!tempRoom) return { rows: [] as Row[], minutes: 0, nDays: 0 };
@@ -525,7 +525,7 @@ export default function Dashboard() {
         <Panel title={t("twTitle")} sub={t("twSub")} icon="thermo" className="xl:col-span-3">
           {loading ? <Skeleton className="h-72 w-full" /> : tw.length === 0 ? <Empty text={t("noTemp")} icon="thermo" /> : view === "table"
             ? <Table head={[t("time"), t("tempLbl"), t("humidity"), t("cwLbl")]}
-                rows={tw.map((s) => [s.t, `${s.temp} °C`, s.hum != null ? `${s.hum}%` : "—", `${s.cw}%`])} />
+                rows={tw.map((s) => [s.t, `${s.temp} °C`, s.hum != null ? `${s.hum}%` : "—", s.cw != null ? `${s.cw}%` : "—"])} />
             : <>
               {env && <div className="mb-4 flex flex-wrap gap-2">
                 <Chip>{t("nowLbl")} <b className="num font-semibold text-ink">{env.now.temp_c} °C</b></Chip>
@@ -533,33 +533,31 @@ export default function Dashboard() {
                 {env.humidity_avg != null && <Chip>{t("humidity")} <b className="num font-semibold text-ink">{env.humidity_avg}%</b></Chip>}
                 {comfortPct != null && <Chip>{t("comfortable")} <b className="num font-semibold text-ink">{comfortPct}%</b></Chip>}
               </div>}
-              <p className="mb-1 text-[12px] font-medium text-muted">{t("tempLbl")} (°C)</p>
-              <div className="h-36"><ResponsiveContainer>
-                <AreaChart data={tw} syncId="temp-work" margin={{ top: 6, right: 8, bottom: 0, left: -4 }}>
+              <div className="h-72"><ResponsiveContainer>
+                <ComposedChart data={tw} margin={{ top: 8, right: 0, bottom: 0, left: -4 }}>
                   <defs><linearGradient id="temp-fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--series-4)" stopOpacity={0.25} /><stop offset="100%" stopColor="var(--series-4)" stopOpacity={0} />
+                    <stop offset="0%" stopColor="var(--series-4)" stopOpacity={0.22} /><stop offset="100%" stopColor="var(--series-4)" stopOpacity={0} />
                   </linearGradient></defs>
                   <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="t" hide />
-                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} unit="°" allowDecimals={false}
-                    domain={[(min: number) => Math.floor(min) - 1, (max: number) => Math.ceil(max) + 1]} />
-                  <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }}
-                    formatter={(v, _n, p) => [`${v} °C${p.payload.hum != null ? ` · ${t("humidity")} ${p.payload.hum}%` : ""}`, t("tempLbl")]} />
-                  <Area dataKey="temp" type="monotone" stroke="var(--series-4)" strokeWidth={2} fill="url(#temp-fill)" dot={false}
-                    activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
-                </AreaChart>
-              </ResponsiveContainer></div>
-              <p className="mb-1 mt-3 text-[12px] font-medium text-muted">{t("cwLbl")} (%)</p>
-              <div className="h-36"><ResponsiveContainer>
-                <LineChart data={tw} syncId="temp-work" margin={{ top: 6, right: 8, bottom: 0, left: -4 }}>
-                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="t" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} minTickGap={24} />
-                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} unit="%" domain={[0, 100]} />
-                  <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }} formatter={(v) => [`${v}%`, t("cwLbl")]} />
-                  <Line dataKey="cw" type="monotone" stroke="var(--series-1)" strokeWidth={2} dot={false}
+                  <YAxis yAxisId="w" tick={{ ...axis, fill: "var(--series-1)" }} tickLine={false} axisLine={false} width={52} unit="%"
+                    domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} />
+                  {/* fixed comfortable-to-hot scale, so a 1-degree change does not look like a big swing */}
+                  <YAxis yAxisId="t" orientation="right" tick={{ ...axis, fill: "var(--series-4)" }} tickLine={false} axisLine={false} width={44} unit="°"
+                    allowDecimals={false} ticks={[18, 22, 26, 30, 34]}
+                    domain={[(m: number) => Math.min(18, Math.floor(m)), (m: number) => Math.max(34, Math.ceil(m))]} />
+                  <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }}
+                    formatter={(v, n, p) => n === "temp"
+                      ? [`${v} °C${p.payload.hum != null ? ` · ${t("humidity")} ${p.payload.hum}%` : ""}`, t("tempLbl")]
+                      : [v == null ? "—" : `${v}%`, t("cwLbl")]} />
+                  <Area yAxisId="t" dataKey="temp" type="monotone" stroke="var(--series-4)" strokeWidth={2} fill="url(#temp-fill)" dot={false}
                     activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
-                </LineChart>
+                  <Line yAxisId="w" dataKey="cw" type="monotone" stroke="var(--series-1)" strokeWidth={2} dot={false}
+                    activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
+                </ComposedChart>
               </ResponsiveContainer></div>
+              <Legend items={[{ name: `${t("cwLbl")} (%, ${t("leftAxis")})`, color: "var(--series-1)" },
+                { name: `${t("tempLbl")} (°C, ${t("rightAxis")})`, color: "var(--series-4)" }]} />
             </>}
         </Panel>
 
