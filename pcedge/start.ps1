@@ -13,22 +13,10 @@ if (-not (Test-Path $cf)) {
     Write-Host "downloading cloudflared..."
     Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile $cf
 }
-$urlFile = Join-Path $PC "tunnel-url.txt"
-$tlog = Join-Path $PC "tunnel.log"
-Remove-Item $urlFile, $tlog -ErrorAction SilentlyContinue
-$tun = Start-Process $cf -ArgumentList "tunnel --no-autoupdate --url http://127.0.0.1:8003" -RedirectStandardError $tlog -WindowStyle Hidden -PassThru
-
-# write the tunnel address for the gateway heartbeat once cloudflared prints it
-$watch = Start-Job -ArgumentList $tlog, $urlFile -ScriptBlock {
-    param($log, $out)
-    for ($i = 0; $i -lt 120; $i++) {
-        Start-Sleep 1
-        if (Test-Path $log) {
-            $m = Select-String -Path $log -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" | Select-Object -First 1
-            if ($m) { $m.Matches[0].Value | Set-Content -Encoding ascii $out; return $m.Matches[0].Value }
-        }
-    }
-}
+Remove-Item (Join-Path $PC "tunnel.log") -ErrorAction SilentlyContinue
+# tunnel keeper: runs cloudflared, writes tunnel-url.txt for the gateway heartbeat, and starts a new tunnel
+# whenever the public address stops answering (quick tunnels can vanish after an internet drop)
+$tun = Start-Process $py -ArgumentList "`"$(Join-Path $PC 'tunnel_keeper.py')`"" -WindowStyle Hidden -PassThru
 
 $env:NVR_CFG = Join-Path $PC "nvr.yaml"
 # AI reports: samples the AI cameras and writes a team-behaviour report every half hour (needs OPENROUTER_API_KEY in .env)
@@ -39,5 +27,5 @@ try {
 } finally {
     Stop-Process -Id $rep.Id -ErrorAction SilentlyContinue
     Stop-Process -Id $tun.Id -ErrorAction SilentlyContinue
-    Stop-Job $watch -ErrorAction SilentlyContinue; Remove-Job $watch -Force -ErrorAction SilentlyContinue
+    Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 }
