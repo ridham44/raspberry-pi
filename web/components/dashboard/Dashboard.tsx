@@ -280,8 +280,6 @@ export default function Dashboard() {
   })), [days]);
   const dailyRooms = useMemo(() => [...new Set(Object.values(days).flatMap((R) => Object.keys(R)))].sort(byRoom), [days]);
 
-  const reportsToday = (list ?? []).filter((m) => m.created_at.slice(0, 10) === today?.date);
-  const costToday = reportsToday.reduce((a, m) => a + (m.cost_usd ?? 0), 0);
   const online = !!status && now !== null && now - new Date(status.at).getTime() < 3 * 60e3;
   const hasToday = rooms.length > 0;
   const loading = list === null;
@@ -328,7 +326,7 @@ export default function Dashboard() {
       </header>
 
       {/* ------------------------------------------------ KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Kpi label={t("peopleInView")} icon="users" loading={loading} value={d.latest ?? "—"} hint={t("last10")}
           footer={<Sparkline data={d.total} />} />
         <Kpi label={t("peakToday")} icon="peak" tone="var(--series-2)" loading={loading} value={hasToday ? d.peak.n : "—"}
@@ -336,8 +334,6 @@ export default function Dashboard() {
         <Kpi label={t("computerWork")} icon="activity" tone="var(--series-1)" loading={loading} value={hasToday ? `${d.focus}%` : "—"}
           hint={hasToday ? `${t("standing")} ${d.standing}% · ${t("shareSeen")}` : t("shareSeen")}
           footer={hasToday ? <Meter pct={d.focus} color="var(--series-1)" /> : undefined} />
-        <Kpi label={t("reportsToday")} icon="file" tone="var(--series-3)" loading={loading} value={reportsToday.length}
-          hint={costToday ? `${t("cost")} $${costToday.toFixed(2)} · ${t("hourly")}` : t("hourly")} />
       </div>
 
       {/* ------------------------------------------------ people + latest insight */}

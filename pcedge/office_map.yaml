@@ -59,4 +59,4 @@ cameras:
   ch08: {name: Development, room: Development, faces: whole Development room from the entrance corner; desks on both sides, wall TV at far end}
   ch11: {name: Development (view 2), room: Development, faces: Development room from the far corner back towards ch08; purple wall on the right}
 
-ai_cameras_now: [ch08, ch11]   # only these two run person/activity analysis today; both are the Development room
+ai_cameras_now: [ch08, ch11]   # fallback only: the live list comes from pcedge/ai_selection.json (website toggles)

@@ -258,6 +258,12 @@ def office_map():
     """The office map as compact text for the AI (re-read every time, so edits apply without a restart)."""
     try:
         m = yaml.safe_load(MAP_FILE.read_text(encoding="utf-8")) or {}
+        sel = MAP_FILE.parent / "ai_selection.json"              # the cameras switched on right now (website toggles)
+        if sel.exists():
+            try:
+                m["ai_cameras_now"] = json.loads(sel.read_text())["cams"]
+            except Exception:
+                pass
         return json.dumps({k: m[k] for k in ("office", "rooms", "cameras", "ai_cameras_now") if k in m}, ensure_ascii=False)
     except Exception as e:
         log.warning("office map not read: %s", e)
@@ -287,11 +293,14 @@ then the report in Markdown with these sections:
 ## Key takeaways   (3-5 bullets)
 ## Presence and occupancy
 ## How the team worked   (focus work, collaboration/conversation, phone, breaks; by room)
+## Room comparison   (ONLY when 2+ rooms have data: a small Markdown table, one row per room, columns: avg people,
+   peak, computer work %, conversation %, standing/moving %, then 1-2 sentences on what differs and a likely reason
+   from the office map. Compare rooms as teams/spaces, never people.)
 ## Rhythm over time   (use the 10-minute timeline)
 ## Organisational-behaviour reading
 ## Suggestions for the team   (2-4 bullets)
 ## Data quality and limits
-Keep the whole report under 450 words."""
+Keep the whole report under 520 words."""
 
 
 def ask_ai(stats, t0, t1, kind, day_stats):
