@@ -273,11 +273,17 @@ def aggregate(samples, t0, t1):
         for m in moments:
             mb[(m["t"] - t0) // 600].append(m)
         timeline = []
+        by_t = collections.defaultdict(collections.Counter)      # whole degrees C -> team totals in those 10-min steps
         for b, bs in sorted(buckets.items()):
             bo = [p for s in bs for p in s["p"]]
             bc = collections.Counter(p["cat"] for p in bo)
             top = bc.most_common(1)
             bm = mb.get(b) or [{"n": 0}]
+            if room in env and b in env[room]["_steps"] and bo:
+                acc = by_t[round(env[room]["_steps"][b][0])]
+                acc.update({"obs": len(bo), "cw": bc["computer work"], "talk": bc["conversation"],
+                            "stand": sum(p["post"] == "standing" for p in bo), "moments": len(mb.get(b) or []),
+                            "people": sum(m["n"] for m in mb.get(b) or [])})
             timeline.append({"from": dt.datetime.fromtimestamp(t0 + b * 600, IST).strftime("%H:%M"),
                              "avg_people": round(sum(m["n"] for m in bm) / len(bm), 1),
                              "peak_people": max(m["n"] for m in bm),
@@ -312,6 +318,12 @@ def aggregate(samples, t0, t1):
             "objects_avg": {k: round(v, 1) for k, v in sorted(objs.items(), key=lambda x: -x[1]) if v >= 0.3},
             "timeline_10min": timeline,
             **({"environment": {k: v for k, v in env[room].items() if k not in ("_steps", "now")}} if room in env else {}),
+            # team work at each room temperature (whole degrees): obs = person-observations, the weight for merging days
+            **({"by_temp": {str(T): {"minutes": round(a["moments"] * SAMPLE_S / 60), "obs": a["obs"],
+                                     "computer_work_pct": pct(a["cw"], a["obs"]), "conversation_pct": pct(a["talk"], a["obs"]),
+                                     "standing_pct": pct(a["stand"], a["obs"]),
+                                     "people_avg": round(a["people"] / a["moments"], 1) if a["moments"] else 0}
+                                for T, a in sorted(by_t.items())}} if by_t else {}),
         }
     return out
 
@@ -362,11 +374,15 @@ then the report in Markdown with these sections:
 ## Room comparison   (ONLY when 2+ rooms have data: a small Markdown table, one row per room, columns: avg people,
    peak, computer work %, conversation %, standing/moving %, then 1-2 sentences on what differs and a likely reason
    from the office map. Compare rooms as teams/spaces, never people.)
+## Temperature and comfort   (ONLY when a room has 'environment' data: how temperature/humidity moved over the
+   period (from the timeline temp_c), whether it was comfortable (roughly 23-26 C and 40-60% humidity), and what
+   'by_temp' shows about team computer work / conversation / standing at each temperature, with its minutes.
+   Say plainly when there are too few minutes per temperature to conclude anything.)
 ## Rhythm over time   (use the 10-minute timeline)
 ## Organisational-behaviour reading
 ## Suggestions for the team   (2-4 bullets)
 ## Data quality and limits
-Keep the whole report under 520 words."""
+Keep the whole report under 580 words."""
 
 
 def ask_ai(stats, t0, t1, kind, day_stats):

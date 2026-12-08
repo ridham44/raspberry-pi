@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import Button, { Spinner } from "@/components/ui/Button";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import Segmented from "@/components/ui/Segmented";
@@ -21,7 +21,9 @@ type Step = { from: string; avg_people: number; peak_people?: number; standing_p
 type Env = { temp_c_avg: number; temp_c_min: number; temp_c_max: number; humidity_avg: number | null;
   now: { temp_c: number; humidity: number | null; at: string } };
 type Room = { minutes_observed: number; samples: number; people_avg: number; people_peak: number; room_occupied_pct: number; cameras?: string[];
-  posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[] };
+  posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[];
+  by_temp?: Record<string, TempBin> };
+type TempBin = { minutes: number; obs: number; computer_work_pct: number; conversation_pct: number; standing_pct: number; people_avg: number };
 type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; kind: string; from: string; to: string;
   status: "ok" | "failed" | "no_data"; title: string; summary: string; rooms: string[]; model?: string; cost_usd?: number | null;
   title_gu?: string | null; summary_gu?: string | null };
@@ -277,16 +279,50 @@ export default function Dashboard() {
     };
   }, [today, rooms]);
 
-  const daily = useMemo(() => Object.entries(days).slice(-14).map(([day, R]) => ({
-    day: new Date(day + "T12:00:00+05:30").toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
-    ...Object.fromEntries(Object.entries(R).map(([room, s]) => [room, s.activity_pct["computer work"] ?? 0])),
-  })), [days]);
   const dailyRooms = useMemo(() => [...new Set(Object.values(days).flatMap((R) => Object.keys(R)))].sort(byRoom), [days]);
+  // every activity per day (whole office = rooms weighted by people seen, or one room); each day adds up to ~100%
+  const [dayRoom, setDayRoom] = useState("all");
+  const daily = useMemo(() => Object.entries(days).slice(-14).map(([day, R]) => {
+    const rs = Object.keys(R).filter((r) => dayRoom === "all" || r === dayRoom);
+    const W = rs.reduce((a, r) => a + R[r].people_avg * R[r].samples, 0) || 1;
+    return {
+      day: new Date(day + "T12:00:00+05:30").toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+      seen: rs.length > 0,
+      ...Object.fromEntries(ACTS.map((k) => [k, r1(rs.reduce((a, r) => a + (R[r].activity_pct[k] ?? 0) * R[r].people_avg * R[r].samples, 0) / W)])),
+    };
+  }).filter((x) => x.seen), [days, dayRoom]);
+  const dailyActs = ACTS.filter((k) => daily.some((r) => num(r as unknown as Row, k) > 0));
 
   // room sensor (ESP32 + DHT11): the first room with a reading, and its 10-minute temperature line
   const envRoom = Object.keys(today?.env ?? {}).sort(byRoom)[0];
   const env = envRoom ? today!.env![envRoom] : undefined;
   const envLine = envRoom ? (today?.rooms[envRoom]?.timeline_10min ?? []).filter((s) => s.temp_c != null).map((s) => ({ t: s.from, v: s.temp_c! })) : [];
+
+  // temperature and team work through today (same 10-minute steps), and work at each temperature over all days
+  const tw = useMemo(() => !envRoom ? [] : (today?.rooms[envRoom]?.timeline_10min ?? []).filter((s) => s.temp_c != null)
+    .map((s) => ({ t: s.from, temp: s.temp_c!, hum: s.humidity ?? null, cw: s.activity_pct?.["computer work"] ?? 0 })), [today, envRoom]);
+  const tempRoom = envRoom ?? Object.values(days).flatMap((R) => Object.keys(R).filter((r) => R[r].by_temp))[0];
+  const byTemp = useMemo(() => {
+    if (!tempRoom) return { rows: [] as Row[], minutes: 0, nDays: 0 };
+    const acc = new Map<number, { obs: number; cw: number; talk: number; stand: number; minutes: number; people: number }>();
+    let nDays = 0;
+    for (const R of Object.values(days)) {
+      const bt = R[tempRoom]?.by_temp;
+      if (!bt) continue;
+      nDays++;
+      for (const [T, b] of Object.entries(bt)) {
+        const a = acc.get(Number(T)) ?? { obs: 0, cw: 0, talk: 0, stand: 0, minutes: 0, people: 0 };
+        a.obs += b.obs; a.cw += b.computer_work_pct * b.obs; a.talk += b.conversation_pct * b.obs; a.stand += b.standing_pct * b.obs;
+        a.minutes += b.minutes; a.people += b.people_avg * b.minutes;
+        acc.set(Number(T), a);
+      }
+    }
+    const rows = [...acc.entries()].sort((x, y) => x[0] - y[0]).map(([T, a]) => ({
+      T: `${T} °C`, cw: r1(a.cw / (a.obs || 1)), talk: r1(a.talk / (a.obs || 1)), stand: r1(a.stand / (a.obs || 1)),
+      minutes: a.minutes, people: r1(a.people / (a.minutes || 1)) }));
+    return { rows, minutes: rows.reduce((s, r) => s + r.minutes, 0), nDays };
+  }, [days, tempRoom]);
+  const comfortPct = tw.length ? Math.round(100 * tw.filter((s) => s.temp >= 23 && s.temp <= 26).length / tw.length) : null;
 
   const online = !!status && now !== null && now - new Date(status.at).getTime() < 3 * 60e3;
   const hasToday = rooms.length > 0;
@@ -454,20 +490,108 @@ export default function Dashboard() {
             </>}
         </Panel>
 
-        <Panel title={t("p5t")} sub={t("p5s")} icon="chart" className="xl:col-span-2">
-          {loading ? <Skeleton className="h-56 w-full" /> : daily.length === 0 ? <Empty text={t("buildsUp")} icon="calendar" /> : view === "table"
-            ? <Table head={[t("day"), ...dailyRooms]} rows={daily.map((r) => [r.day, ...dailyRooms.map((x) => (r as Row)[x] != null ? `${(r as Row)[x]}%` : "—")])} />
+        <Panel title={t("p5t")} sub={t("p5s")} icon="chart" className="xl:col-span-2"
+          aside={dailyRooms.length > 1 ? <Segmented label={t("room")} value={dayRoom} onChange={setDayRoom}
+            options={[{ value: "all", label: t("allRooms") }, ...dailyRooms.map((r) => ({ value: r, label: r }))]} /> : undefined}>
+          {loading ? <Skeleton className="h-64 w-full" /> : daily.length === 0 ? <Empty text={t("buildsUp")} icon="calendar" /> : view === "table"
+            ? <Table head={[t("day"), ...dailyActs.map((k) => actName(lang, k))]}
+                rows={daily.map((r) => [r.day, ...dailyActs.map((k) => `${num(r as unknown as Row, k)}%`)])} />
             : <>
-              <div className="h-56"><ResponsiveContainer>
-                <BarChart data={daily} margin={{ top: 8, right: 8, bottom: 0, left: -4 }} barGap={2}>
+              <div className="h-64"><ResponsiveContainer>
+                <BarChart data={daily} margin={{ top: 8, right: 8, bottom: 0, left: -4 }}>
                   <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="day" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} />
-                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} domain={[0, 100]} unit="%" />
-                  <Tooltip {...tip} cursor={{ fill: "var(--subtle)" }} formatter={(v) => `${v}%`} />
-                  {dailyRooms.map((r) => <Bar key={r} dataKey={r} name={r} fill={roomColor(r)} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />)}
+                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} allowDataOverflow unit="%" />
+                  <Tooltip {...tip} cursor={{ fill: "var(--subtle)" }} formatter={(v, n) => [`${v}%`, actName(lang, String(n))]} itemSorter={(x) => -Number(x.value)} />
+                  {dailyActs.map((k, i) => <Bar key={k} dataKey={k} name={k} stackId="acts" fill={ACT_COLOR[k]} stroke="var(--panel)" strokeWidth={1}
+                    radius={i === dailyActs.length - 1 ? [4, 4, 0, 0] : 0} maxBarSize={44} isAnimationActive={false} />)}
                 </BarChart>
               </ResponsiveContainer></div>
-              <Legend items={dailyRooms.map((r) => ({ name: r, color: roomColor(r) }))} />
+              <Legend items={dailyActs.map((k) => ({ name: actName(lang, k), color: ACT_COLOR[k],
+                value: `${r1(daily.reduce((a, r) => a + num(r as unknown as Row, k), 0) / daily.length)}% ${t("avgShort")}` }))} />
+            </>}
+        </Panel>
+      </div>
+
+      {/* ------------------------------------------------ temperature and work (room sensor) */}
+      <div className="flex items-end justify-between gap-3 pt-2">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">{t("tempSection")}</h2>
+          <p className="text-[13px] text-muted">{t("tempSectionSub")}{tempRoom ? ` · ${tempRoom}` : ""}</p>
+        </div>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-5">
+        <Panel title={t("twTitle")} sub={t("twSub")} icon="thermo" className="xl:col-span-3">
+          {loading ? <Skeleton className="h-72 w-full" /> : tw.length === 0 ? <Empty text={t("noTemp")} icon="thermo" /> : view === "table"
+            ? <Table head={[t("time"), t("tempLbl"), t("humidity"), t("cwLbl")]}
+                rows={tw.map((s) => [s.t, `${s.temp} °C`, s.hum != null ? `${s.hum}%` : "—", `${s.cw}%`])} />
+            : <>
+              {env && <div className="mb-4 flex flex-wrap gap-2">
+                <Chip>{t("nowLbl")} <b className="num font-semibold text-ink">{env.now.temp_c} °C</b></Chip>
+                <Chip>{t("range")} <b className="num font-semibold text-ink">{env.temp_c_min}–{env.temp_c_max} °C</b></Chip>
+                {env.humidity_avg != null && <Chip>{t("humidity")} <b className="num font-semibold text-ink">{env.humidity_avg}%</b></Chip>}
+                {comfortPct != null && <Chip>{t("comfortable")} <b className="num font-semibold text-ink">{comfortPct}%</b></Chip>}
+              </div>}
+              <p className="mb-1 text-[12px] font-medium text-muted">{t("tempLbl")} (°C)</p>
+              <div className="h-36"><ResponsiveContainer>
+                <AreaChart data={tw} syncId="temp-work" margin={{ top: 6, right: 8, bottom: 0, left: -4 }}>
+                  <defs><linearGradient id="temp-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--series-4)" stopOpacity={0.25} /><stop offset="100%" stopColor="var(--series-4)" stopOpacity={0} />
+                  </linearGradient></defs>
+                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="t" hide />
+                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} unit="°" allowDecimals={false}
+                    domain={[(min: number) => Math.floor(min) - 1, (max: number) => Math.ceil(max) + 1]} />
+                  <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }}
+                    formatter={(v, _n, p) => [`${v} °C${p.payload.hum != null ? ` · ${t("humidity")} ${p.payload.hum}%` : ""}`, t("tempLbl")]} />
+                  <Area dataKey="temp" type="monotone" stroke="var(--series-4)" strokeWidth={2} fill="url(#temp-fill)" dot={false}
+                    activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
+                </AreaChart>
+              </ResponsiveContainer></div>
+              <p className="mb-1 mt-3 text-[12px] font-medium text-muted">{t("cwLbl")} (%)</p>
+              <div className="h-36"><ResponsiveContainer>
+                <LineChart data={tw} syncId="temp-work" margin={{ top: 6, right: 8, bottom: 0, left: -4 }}>
+                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="t" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} minTickGap={24} />
+                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} unit="%" domain={[0, 100]} />
+                  <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }} formatter={(v) => [`${v}%`, t("cwLbl")]} />
+                  <Line dataKey="cw" type="monotone" stroke="var(--series-1)" strokeWidth={2} dot={false}
+                    activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer></div>
+            </>}
+        </Panel>
+
+        <Panel title={t("btTitle")} sub={t("btSub")} icon="chart" className="xl:col-span-2">
+          {loading ? <Skeleton className="h-72 w-full" /> : byTemp.rows.length === 0 ? <Empty text={t("noTemp")} icon="thermo" /> : view === "table"
+            ? <Table head={[t("tempLbl"), t("cwLbl"), actName(lang, "conversation"), t("standing"), t("minutesLbl")]}
+                rows={byTemp.rows.map((r) => [String(r.T), `${r.cw}%`, `${r.talk}%`, `${r.stand}%`, String(r.minutes)])} />
+            : <>
+              <div className="h-64"><ResponsiveContainer>
+                <BarChart data={byTemp.rows} margin={{ top: 8, right: 8, bottom: 0, left: -4 }}>
+                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="T" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} />
+                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} unit="%" domain={[0, 100]} />
+                  <Tooltip {...tip} cursor={{ fill: "var(--subtle)" }} content={({ active, payload }) => {
+                    const r = active && payload?.[0]?.payload as Row | undefined;
+                    if (!r) return null;
+                    return (
+                      <div style={tip.contentStyle}>
+                        <p className="mb-1 font-semibold">{r.T}</p>
+                        <p>{t("cwLbl")}: <b className="num">{r.cw}%</b></p>
+                        <p className="text-muted">{actName(lang, "conversation")} {r.talk}% · {t("standing")} {r.stand}%</p>
+                        <p className="text-muted">{t("avgPeople")} {r.people} · {r.minutes} {t("minutesLbl")}</p>
+                      </div>);
+                  }} />
+                  <Bar dataKey="cw" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+                    {byTemp.rows.map((r) => <Cell key={String(r.T)} fill="var(--series-1)" fillOpacity={num(r, "minutes") < 30 ? 0.35 : 1} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer></div>
+              <p className="mt-3 text-[12px] leading-relaxed text-muted">
+                {t("basedOn")} <b className="num text-ink">{r1(byTemp.minutes / 60)} h</b> {t("over")} <b className="num text-ink">{byTemp.nDays}</b> {t(byTemp.nDays === 1 ? "dayLbl" : "daysLbl")}. {t("tempCaution")}
+              </p>
             </>}
         </Panel>
       </div>
