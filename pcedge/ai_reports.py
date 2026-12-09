@@ -189,8 +189,14 @@ def read_sensors():
     """One reading per sensor: {"t", "room", "sensor", "temp_c", "humidity"}. Failed sensors are skipped."""
     rows, now = [], round(time.time())
     for s in sensors():
+        d, ok = {}, False
+        for url in s.get("urls") or [s["url"]]:     # first address that answers (IP first: .local names can fail on Windows)
+            try:
+                d = get(url)
+                break
+            except Exception:
+                d = {}
         try:
-            d = get(s["url"])
             ok = bool(d.get("ok")) and d.get("temp_c") is not None
             if ok:
                 rows.append({"t": now, "room": s["room"], "sensor": s["name"], "temp_c": float(d["temp_c"]),
@@ -199,7 +205,7 @@ def read_sensors():
             ok = False
         if SENSOR_STATE.get(s["name"]) != ok:
             SENSOR_STATE[s["name"]] = ok
-            (log.info if ok else log.warning)("sensor %s (%s): %s", s["name"], s["url"], "reading" if ok else "no reading")
+            (log.info if ok else log.warning)("sensor %s (%s): %s", s["name"], url, "reading" if ok else "no reading")
     return rows
 
 

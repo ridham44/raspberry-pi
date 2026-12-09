@@ -6,4 +6,5 @@ sensors:
   - name: dev-env
     room: Development
     type: DHT11          # +-2 C, whole degrees; a DHT22 / SHT31 would be finer
-    url: http://office-env.local/env
+    # tried in order: the board's IP (give it a fixed IP in the router so this does not change), then its name
+    urls: [http://192.168.0.102/env, http://office-env.local/env]
