@@ -365,7 +365,36 @@ table_cache = {"t": 0.0, "dets": []}   # last table-crop detections (reused betw
 yoloe_cache = {"t": 0.0, "dets": [], "model": None, "tried": False}   # open-vocabulary food/plate detector
 YOLOE_RENAME = {"phone": "cell phone", "paper plate": "plate",
                 # lunch words (models/yoloe/yoloe-11s-lunch.pt) -> names table_monitor knows
-                "steel lunch box": "tiffin box", "steel plate": "plate", "glass": "cup", "water bottle": "bottle"}
+                "steel lunch box": "tiffin box", "steel plate": "plate", "glass": "cup", "water bottle": "bottle",
+                # kitchen words (models/yoloe/yoloe-11s-kitchen*): 'microwave' is what NEAR_OBJECTS / reports know
+                "microwave oven": "microwave", "plastic chair": "chair", "electric kettle": "kettle"}
+
+
+def extra_objects(frame, det):
+    """Kitchen camera: what the YOLOE kitchen words found in the whole picture (stool, bucket, ladder, microwave,
+    plates, tiffins...; table_monitor.yoloe_full_frame) + fixed appliances drawn in the config (objects.landmarks:
+    [{label, box: [x1, y1, x2, y2] 0-1}]) - a fridge / microwave stays known while someone stands in front of it,
+    which is exactly when it is used. Returned in the objects_detail format, marked with 'src'."""
+    h, w = frame.shape[:2]
+    out = []
+    fresh = time.time() - yoloe_cache["t"] <= float(TBL.get("yoloe_every_s", 6.0)) * 3
+    if TBL.get("yoloe_full_frame") and fresh:
+        for d in yoloe_cache["dets"]:
+            allow = OBJ.get("yoloe_labels")            # only words this camera's test showed are reliable
+            if d["label"] == "person" or d["conf"] < float(OBJ.get("yoloe_conf", 0.3)) or (allow and d["label"] not in allow):
+                continue
+            b = np.asarray(d["box"], np.float32)
+            if any(e["label"] == d["label"] and iou(e["box"], b) > 0.5 for e in det + out):
+                continue
+            out.append({"label": d["label"], "conf": round(float(d["conf"]), 2), "box": b, "id": None,
+                        "zone": zone_of(b), "src": "yoloe"})
+    for lm in OBJ.get("landmarks") or []:
+        x1, y1, x2, y2 = lm["box"]
+        b = np.array([x1 * w, y1 * h, x2 * w, y2 * h], np.float32)
+        out = [e for e in out if not (e["label"] == lm["label"] and iou(e["box"], b) > 0.3)]   # the fixed box wins
+        if not any(e["label"] == lm["label"] and iou(e["box"], b) > 0.3 for e in det):
+            out.append({"label": lm["label"], "conf": 1.0, "box": b, "id": None, "zone": zone_of(b), "src": "fixed"})
+    return out
 
 
 def yoloe_model():
@@ -422,7 +451,8 @@ def load_identity():
                 except Exception as e:
                     log.warning("view_pairs.yaml not read: %s", e)
         IDM = IdentityManager(BASE, BASE / "identity_data", match=float(TBL.get("id_match", 0.70)), log=log,
-                              shared_dir=shared, cam=BASE.name, roster_max=int(TBL.get("id_roster_max", 15)), seats=seats)
+                              shared_dir=shared, cam=BASE.name, roster_max=int(TBL.get("id_roster_max", 15)), seats=seats,
+                              spot_match=float(TBL["id_spot_match"]) if TBL.get("id_spot_match") is not None else None)
         log.info("[ok]  identity list shared by room '%s' (%s)%s", room, shared,
                  f", {len(seats['seats'])} desks linked across cameras" if seats else "")
         log.info("[ok]  identity (re-ID body+clothes%s, gender check) loaded", ", face" if IDM.face else "")
@@ -1060,7 +1090,8 @@ def table_step(frame, now, seen):
     ye_s = float(TBL.get("yoloe_every_s", 6.0)) * (2 if MM.heat == "warm" else 1)
     if MM.heat != "hot" and now - yoloe_cache["t"] >= ye_s and yoloe_model() is not None:
         t0, dets = time.perf_counter(), []
-        for _, x1, y1, x2, y2 in TMON.crop_regions(w, h):
+        regions = [(None, 0, 0, w, h)] if TBL.get("yoloe_full_frame") else TMON.crop_regions(w, h)
+        for _, x1, y1, x2, y2 in regions:
             r = yoloe_cache["model"].predict(frame[y1:y2, x1:x2], imgsz=int(TBL.get("yoloe_imgsz", 640)),
                                              conf=0.2, verbose=False)[0]
             for c, cf, b in zip(r.boxes.cls.tolist(), r.boxes.conf.tolist(), r.boxes.xyxy.cpu().numpy()):
@@ -1073,7 +1104,7 @@ def table_step(frame, now, seen):
         objs = []
     else:
         objs = table_cache["dets"] + [{"label": d["label"], "conf": d["conf"], "box": list(d["box"])}
-                                      for d in objects_detail]
+                                      for d in objects_detail if not d.get("src")]
         if now - yoloe_cache["t"] <= ye_s * 3:
             objs += yoloe_cache["dets"]
     with lock:
@@ -1304,6 +1335,7 @@ def analysis_loop(cam):
                     n = obj_stats["seen"][key] = obj_stats["seen"].get(key, 0) + 1
                     if n == OBJ.get("confirm", 3):
                         obj_stats["unique"].setdefault(lab, set()).add(tid)
+            det += extra_objects(frame, det)
             objects_detail = det
             objects_now = [(d["label"], d["box"]) for d in det]
         with lock:

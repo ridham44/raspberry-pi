@@ -67,7 +67,8 @@ class IdentityManager:
     def __init__(self, base, store_dir, samples=4, wait_s=10.0, match=0.70, margin=0.05,
                  face_same=0.40, face_diff=0.20, gender_veto=0.8, active_s=2.0, min_age_s=8.0, min_crop_px=64,
                  lost_s=90.0, lost_match=0.62, log=None, shared_dir=None, cam="local", roster_max=15,
-                 cross_match=0.64, merge_match=0.72, sync_s=5.0, merge_every_s=20.0, gallery_s=10.0, seats=None):
+                 cross_match=0.64, merge_match=0.72, sync_s=5.0, merge_every_s=20.0, gallery_s=10.0, seats=None,
+                 spot_match=None):
         base = Path(base)
         self.body = ReID(base / "models/reid/person_reid_youtu_2021nov.onnx", store_dir)  # features() only
         fd, fr = base / "models/face/face_detection_yunet_2023mar.onnx", base / "models/face/face_recognition_sface_2021dec.onnx"
@@ -82,6 +83,10 @@ class IdentityManager:
         self.min_age_s, self.min_crop_px = min_age_s, min_crop_px      # no number for flicker tracks / tiny crops
         self.lost_s, self.lost_match = lost_s, lost_match              # just-lost person: accept a slightly lower score
         self.roster_max, self.cross_match, self.merge_match = roster_max, cross_match, merge_match
+        # back on the SAME SPOT within 60 s (track broke, e.g. sitting down / leaning in a floor circle seen from above):
+        # accept a lower score - body+clothes looks very different sitting vs standing from a ceiling camera (9 Dec:
+        # 15 numbers for ~6 people). None = off. The score includes the +0.15 same-spot bonus.
+        self.spot_match = spot_match
         self.sync_s, self.merge_every_s = sync_s, merge_every_s
         # desks seen by several cameras of the room: {"radius": 0.5, "seats": [{"id": "D1", "ch08": [x, y], "ch11": [x, y]}]}
         # (x, y = box centre as a fraction of the picture). The same desk at the same moment = the same person.
@@ -233,6 +238,9 @@ class IdentityManager:
                 accept, how = True, "returned"
             elif lost_recently and s >= self.lost_match and s - second >= 0.02:
                 accept, how = True, "returned"
+            elif (self.spot_match is not None and best and s >= self.spot_match and s - second >= 0.05
+                  and any("after leaving it" in w for w in best[0][1])):
+                accept, how = True, "returned (same spot)"
             elif in_other_view and s >= self.cross_match and s - second >= 0.03:
                 accept, how = True, "same person as on the other camera"
             elif best and s >= 0.55 and any("same desk" in w for w in best[0][1]):

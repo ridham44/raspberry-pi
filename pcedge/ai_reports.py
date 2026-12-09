@@ -838,13 +838,14 @@ def schedule_loop():
             for s in cfg.get("sessions") or []:
                 key = f"{today}:{s['name']}"
                 st = state.get(key, {})
-                if DAYS[now.weekday()] not in s.get("days", DAYS):
-                    continue
+                if DAYS[now.weekday()] not in s.get("days", DAYS) or (s.get("dates") and today not in s["dates"]):
+                    continue                   # 'dates': one-off sessions (e.g. ["2026-12-09"])
                 t_from, t_to = at(now, s["from"]), at(now, s["to"])
                 if t_from <= now < t_to and not st.get("started"):
                     before = ai_cams_now()
                     ai_select(s["cams"])
-                    st.update(started=now.isoformat(timespec="seconds"), before=[c for c in before if c not in s["cams"]] or before)
+                    # restore exactly what ran before (if a restart finds the session's own cameras on, keep those)
+                    st.update(started=now.isoformat(timespec="seconds"), before=before)
                     log.info("session %s started (before: %s)", s["name"], st["before"])
                 elif now >= t_to and st.get("started") and not st.get("ended"):
                     rp = s.get("report")
@@ -862,6 +863,81 @@ def schedule_loop():
         except Exception as e:
             log.warning("schedule: %s", e)
         time.sleep(20)
+
+
+WATCH = DATA / "watch"                   # lunch checks: frames + numbers, local only, deleted after WATCH_KEEP_DAYS
+WATCH_EVERY_S, WATCH_KEEP_DAYS = 120, 2
+
+
+def grab_ai_frame(port):
+    """One annotated frame (what the AI sees and draws) from a camera monitor's /video stream."""
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/video", timeout=20) as r:
+        buf = b""
+        while len(buf) < 3_000_000:
+            buf += r.read(16384)
+            a = buf.find(b"\xff\xd8")                      # JPEG start / end markers
+            b = buf.find(b"\xff\xd9", a + 2) if a >= 0 else -1
+            if a >= 0 and b > 0:
+                return buf[a:b + 2]
+    return None
+
+
+def watch_loop():
+    """During a schedule session with 'watch: true' (lunch): every 2 minutes save each session camera's AI frame and
+    what the AI says (people, postures, talking, seated, eating, food seen) to reports/watch/<day>/, so a person (or
+    Claude) can check afterwards what the AI got right and wrong. Frames stay on this PC and are deleted after
+    WATCH_KEEP_DAYS days; nothing here is uploaded or given to the report AI."""
+    while True:
+        try:
+            now = dt.datetime.now(IST)
+            today = f"{now:%Y-%m-%d}"
+            for old in WATCH.glob("20*"):                   # clean up old days
+                if old.is_dir() and old.name < f"{now - dt.timedelta(days=WATCH_KEEP_DAYS):%Y-%m-%d}":
+                    for f in old.iterdir():
+                        f.unlink()
+                    old.rmdir()
+            cfg = yaml.safe_load((PC / "ai_schedule.yaml").read_text(encoding="utf-8")) or {}
+            cams, _ = cameras()
+            for sess in cfg.get("sessions") or []:
+                if not sess.get("watch") or DAYS[now.weekday()] not in sess.get("days", DAYS)                         or (sess.get("dates") and today not in sess["dates"]):
+                    continue
+                if not (at(now, sess["from"]) <= now < at(now, sess["to"])):
+                    continue
+                day = WATCH / today
+                day.mkdir(parents=True, exist_ok=True)
+                for key in sess["cams"]:
+                    port = cams.get(key, {}).get("port")
+                    if not port:
+                        continue
+                    try:
+                        c = get(f"http://127.0.0.1:{port}/api/cabin")
+                        tb = get(f"http://127.0.0.1:{port}/api/tables")
+                        jpg = grab_ai_frame(port)
+                    except Exception as e:
+                        log.debug("watch %s: %s", key, e)
+                        continue
+                    stamp = f"{now:%H%M%S}_{key}"
+                    if jpg:
+                        (day / f"{stamp}.jpg").write_bytes(jpg)
+                    row = {"t": f"{now:%H:%M:%S}", "cam": key, "fps": c.get("fps"), "in_view": c.get("in_cabin"),
+                           "camera_error": c.get("camera_error"),
+                           "people": [{"id": p.get("id"), "no": p.get("person_no"), "post": p.get("posture"),
+                                       "talking": p.get("talking"), "doing": p.get("doing"), "near": p.get("near")}
+                                      for p in c.get("people") or []],
+                           "objects": (c.get("objects") or {}).get("current"),
+                           "tables": [{"id": t.get("table_id"), "state": t.get("state"),
+                                       "seated": sum(1 for x in t.get("seated") or [] if x.get("seated_now")),
+                                       "eating": t.get("eating_count"), "food": t.get("food_items"),
+                                       "related": t.get("food_related"),
+                                       "near": [(q.get("id"), q.get("relation"), q.get("posture"), q.get("at_table"))
+                                                for q in t.get("people_near") or []]}
+                                      for t in tb.get("tables") or []],
+                           "frame": f"{stamp}.jpg" if jpg else None}
+                    with open(day / "watch.jsonl", "a", encoding="utf-8") as f:
+                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception as e:
+            log.warning("watch: %s", e)
+        time.sleep(WATCH_EVERY_S)
 
 
 def status_loop():
@@ -889,7 +965,7 @@ def main():
         rep = make_report(now - PERIOD, now, "last hour", "manual")
         print(json.dumps({k: rep.get(k) for k in ("id", "status", "title", "summary", "cost_usd")}, indent=1))
         return
-    for f in (sampler, requests_loop, status_loop, dashboard_loop, schedule_loop):
+    for f in (sampler, requests_loop, status_loop, dashboard_loop, schedule_loop, watch_loop):
         threading.Thread(target=f, daemon=True, name=f.__name__).start()
     log.info("AI reports running: model %s, sample every %ss, hourly reports %s:00-%s:00", MODEL, SAMPLE_S, *OFFICE)
     while True:

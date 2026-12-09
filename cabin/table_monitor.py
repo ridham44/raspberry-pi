@@ -507,6 +507,8 @@ class Table:
             near = inside(anchor, inter) or inside(((x1 + x2) / 2, y2), inter) or \
                 box_poly_overlap(p["box"], zone, w, h) > 0.15
             post = p.get("posture", "?")
+            if self.floor and post == "lying":
+                post = "sitting"            # cross-legged / leaning back on the floor, seen from above (9 Dec: 6% 'lying')
             if not self._real_body(k, kc):
                 rel = "unclear"                                      # e.g. a dark stool + floor taken for a person
             elif not near and not touching:

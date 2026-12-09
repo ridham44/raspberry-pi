@@ -16,7 +16,7 @@ import { ReportView, type Meta, type Report } from "@/components/dashboard/Dashb
 const LUNCH_CAMS = [
   { key: "ch09", room: "Kitchen", title: "Kitchen", note: "Lunch circle on the floor: who sits, eating, tiffins and food, talking; microwave, sink and fridge visits" },
 ];
-const WINDOW = { aiFrom: "12:55", aiTo: "14:05", from: "13:00", to: "14:00" };
+const WINDOW = { aiFrom: "12:45", aiTo: "14:05", from: "13:00", to: "14:00" };
 type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number> };
 type Today = { date: string; at: string; rooms: Record<string, { timeline_10min?: Step[] }> } | null;
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });

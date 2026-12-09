@@ -17,6 +17,8 @@ Remove-Item (Join-Path $PC "tunnel.log") -ErrorAction SilentlyContinue
 # tunnel keeper: runs cloudflared, writes tunnel-url.txt for the gateway heartbeat, and starts a new tunnel
 # whenever the public address stops answering (quick tunnels can vanish after an internet drop)
 $tun = Start-Process $py -ArgumentList "`"$(Join-Path $PC 'tunnel_keeper.py')`"" -WindowStyle Hidden -PassThru
+# Wi-Fi keeper: if the NVR stops answering because Windows moved to another network (9 Dec lunch), go back to the office Wi-Fi
+$wifi = Start-Process $py -ArgumentList "`"$(Join-Path $PC 'wifi_keeper.py')`"" -WindowStyle Hidden -PassThru
 
 $env:NVR_CFG = Join-Path $PC "nvr.yaml"
 # AI reports: samples the AI cameras and writes a team-behaviour report every half hour (needs OPENROUTER_API_KEY in .env)
@@ -27,5 +29,6 @@ try {
 } finally {
     Stop-Process -Id $rep.Id -ErrorAction SilentlyContinue
     Stop-Process -Id $tun.Id -ErrorAction SilentlyContinue
+    Stop-Process -Id $wifi.Id -ErrorAction SilentlyContinue
     Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 }

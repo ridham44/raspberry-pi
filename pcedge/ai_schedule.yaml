@@ -4,7 +4,13 @@
 sessions:
   - name: lunch
     days: [mon, tue, wed, thu, fri, sat]
-    from: "12:55"            # a few minutes early: the AI needs ~1 minute to start and settle
+    from: "12:45"            # early: the AI needs ~1 min to start; the watcher frames 12:45-13:00 check the setup before people come
     to: "14:05"
     cams: [ch09]             # Kitchen only (the team sits on the floor there); add ch07 for the Conference room
     report: {from: "13:00", to: "14:00", kind: lunch}
+    watch: true              # every 2 min: the AI's frame + numbers in reports/watch/<day>/ (this PC only, kept 2 days)
+  - name: conference-today   # user asked 9 Dec 14:20: analyse the Conference room now (with Development view 1)
+    dates: ["2026-12-09"]
+    from: "14:22"
+    to: "18:30"
+    cams: [ch07, ch08]

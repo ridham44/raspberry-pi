@@ -27,18 +27,35 @@ ch07:                                  # Conference room: the team eats lunch at
 
 ch09:                                  # Kitchen: the team sits on the FLOOR here in a group and eats lunch (tiffins)
   features: {face: true}               # face = talking (mouth movement)
-  table_monitor:                       # the only lunch camera (9 Dec): full lunch detection, as on ch07
+  objects:
+    class_conf: {tv: 1.01}             # the COCO model called a box on the counter / the microwave 'tv' (9 Dec)
+    # fixed appliances (drawn on the 9 Dec 14:31 snapshot): always known, also while someone stands in front of
+    # them - which is when they are used ('using microwave', 'at fridge' need a person standing at them)
+    landmarks:
+      - {label: microwave, box: [0.209, 0.083, 0.281, 0.190]}
+      - {label: refrigerator, box: [0.350, 0.118, 0.455, 0.364]}
+      - {label: ladder, box: [0.061, 0.403, 0.215, 0.928]}
+    # kitchen words from YOLOE on the whole picture: only those its 9 Dec test got right / that matter at lunch
+    # (it called the black stool 'person' and the blue tub 'stool': those words are not used)
+    yoloe_conf: 0.4
+    yoloe_labels: [bucket, tiffin box, lunch box, plate, bowl, cup, bottle, spoon, food, roti, rice, fruit, snack,
+                   cell phone, microwave, refrigerator]
+  table_monitor:                       # the only lunch camera: full lunch detection
     enabled: true
-    eating_check: true                 # hand-to-mouth (MediaPipe hands + face), counts while food/tiffins are seen
-    yoloe: true                        # lunch words: tiffin box, steel plate, roti, rice, glass, spoon ...
-    yoloe_model: models/yoloe/yoloe-11s-lunch_openvino_model
+    eating_check: true                 # hand-to-mouth (MediaPipe hands + face)
+    yoloe: true                        # kitchen + lunch words (tiffin box, steel plate, roti, bucket, microwave oven ...)
+    yoloe_model: models/yoloe/yoloe-11s-kitchen_openvino_model
+    yoloe_full_frame: true             # whole picture (also feeds the object list above), not only the floor
     table_model: models/table/use-yoloe-lunch-instead.pt
     yoloe_every_s: 8.0
-    yoloe_imgsz: 512                   # must match the OpenVINO export size
+    yoloe_imgsz: 640                   # must match the OpenVINO export size
     crop_imgsz: 512
     eating_check_every_s: 2.0
-    # people sitting on the floor cover most of it: normal at lunch, not 'view unclear'
-    rules: {max_occlusion: 0.97, min_visibility: 0.25, seat_grace_s: 30.0, eat_finish_s: 240.0}
+    id_spot_match: 0.45                # back on the same spot within 60 s = same person (9 Dec: 15 numbers for ~6 people)
+    # people sitting on the floor cover most of it: normal at lunch, not 'view unclear'.
+    # eating_needs_food false: from the ceiling tiffins in laps are hidden (9 Dec: no food seen in 20 min), so a
+    # repeated hand-to-mouth counts as eating on its own here (may also count drinking water: slightly high)
+    rules: {max_occlusion: 0.97, min_visibility: 0.25, seat_grace_s: 30.0, eat_finish_s: 240.0, eating_needs_food: false}
     tables:
       - id: kitchen_floor
         name: Kitchen floor (lunch circle)
