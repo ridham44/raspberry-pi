@@ -12,6 +12,5 @@ sessions:
   - name: conference-today   # user asked 9 Dec 14:20: analyse the Conference room now (with Development view 1)
     dates: ["2026-12-09"]
     from: "14:22"
-    to: "18:30"
+    to: "15:38"              # stopped early at the user's request
     cams: [ch07, ch08]
-    report: {from: "14:22", to: "18:30", kind: conference, cams: [ch07]}   # Conference-only report at 18:30
