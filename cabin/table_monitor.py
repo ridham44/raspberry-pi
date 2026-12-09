@@ -300,7 +300,10 @@ class Table:
         self.id = tcfg["id"]
         self.name = tcfg.get("name", self.id)
         self.zone = tcfg["zone"]                                     # normalised polygon
-        self.inter = tcfg.get("interaction_zone") or grow(self.zone, rules["interaction_margin"])
+        # floor: the zone is an area of floor where people sit down to eat (no table). Everyone standing or walking
+        # on it also has hands 'inside' it in the picture, so only people SITTING in/at it count as at the table.
+        self.floor = bool(tcfg.get("floor"))
+        self.inter = tcfg.get("interaction_zone") or grow(self.zone, tcfg.get("interaction_margin", rules["interaction_margin"]))
         self.r = rules
         self.on_event = on_event or (lambda ev: None)
         self.sig = {k: Signal(rules) for k in ("food", "objects", "uncertain", "change", "clear")}
@@ -314,6 +317,7 @@ class Table:
         self.track_key = {}      # tracker id -> key used before the person was identified
         self.meals = {}          # person key -> [{"start", "last", "end"|None, "bites", "eating"}]
         self.near_since = {}     # tracker id -> when the person came right up to the table
+        self.sit_since = {}      # tracker id -> since when the person has been sitting at it (floor areas)
         self.view = ViewCheck(every_s=rules.get("view_check_s", 5.0))
         self.store = Path(rules["store_dir"]) if rules.get("store_dir") else None
         self._load_view()                                            # saved view from when the zone was drawn
@@ -509,6 +513,8 @@ class Table:
                 rel = "away"
             elif post == "sitting":
                 rel = "sitting"
+            elif self.floor:
+                rel = "standing_near"                                # on a floor area only sitting counts (below)
             elif touching:
                 rel = "interacting"
             else:
@@ -519,8 +525,15 @@ class Table:
             else:
                 self.near_since.pop(tid, None)
             dwell = (t - self.near_since[tid]) if (t is not None and tid in self.near_since) else 0.0
-            at_table = rel in ("sitting", "interacting") or (rel == "standing_near" and (
-                self.r["count_standing_near"] or dwell >= self.r["near_dwell_s"]))
+            if rel == "sitting":
+                self.sit_since.setdefault(tid, t if t is not None else 0.0)
+            else:
+                self.sit_since.pop(tid, None)
+            if self.floor:       # floor area: seated for a while (a passer-by's pose can read 'sitting' for a moment)
+                at_table = rel == "sitting" and (t is None or t - self.sit_since[tid] >= self.r.get("floor_sit_s", 10.0))
+            else:
+                at_table = rel in ("sitting", "interacting") or (rel == "standing_near" and (
+                    self.r["count_standing_near"] or dwell >= self.r["near_dwell_s"]))
             out.append({"id": p.get("id"), "person_no": p.get("person_no"), "eating": p.get("eating", False),
                         "eating_hint": p.get("eating_hint", False), "relation": rel, "at_table": at_table,
                         "posture": post, "conf": float(p.get("conf", 1.0))})
@@ -586,6 +599,8 @@ class Table:
         seen_ids = {p.get("id") for p in people}
         for tid in [x for x in self.near_since if x not in seen_ids and t - self.near_since[x] > 600]:
             self.near_since.pop(tid)
+        for tid in [x for x in self.sit_since if x not in seen_ids and t - self.sit_since[x] > 3600]:
+            self.sit_since.pop(tid)
         at_table = [p for p in rels if p["at_table"]]
         dishes = [o for o in related if o["label"] in r["plate_labels"]]
         if r["eating_makes_food"] and dishes and not food:

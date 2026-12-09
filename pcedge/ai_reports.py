@@ -311,6 +311,42 @@ def table_stats(ss):
     return out
 
 
+def lunch_moments(ss):
+    """Notable moments of a lunch (team level, with times): first person sitting down, the fullest circle and how long
+    it stayed that full, most people eating at once, the liveliest 3 minutes of conversation, the last person
+    sitting, and how big the sitting groups were. Only counts and times: no person numbers leave this function."""
+    rows = []
+    for s in ss:
+        tb = [t for t in s.get("tbl") or [] if t.get("id")]
+        if tb:
+            rows.append((s["t"], sum(t["seated"] for t in tb), sum(t["eating"] for t in tb),
+                         sum(p["talk"] for p in s["p"]), len(s["p"])))
+    sat = [r for r in rows if r[1] > 0]
+    if not sat:
+        return None
+    hm = lambda t: dt.datetime.fromtimestamp(t, IST).strftime("%H:%M")
+    peak = max(r[1] for r in rows)
+    out = {"first_sat_down": hm(sat[0][0]), "last_seen_sitting": hm(sat[-1][0]),
+           "fullest_circle": {"people_sitting": peak, "first_at": hm(next(r[0] for r in rows if r[1] == peak)),
+                              "minutes_at_or_near_fullest": round(sum(r[1] >= max(1, peak - 1) for r in rows) * SAMPLE_S / 60)},
+           "group_size_pct_of_sitting_time": {"1 (alone)": pct(sum(r[1] == 1 for r in sat), len(sat)),
+                                              "2-3": pct(sum(2 <= r[1] <= 3 for r in sat), len(sat)),
+                                              "4+": pct(sum(r[1] >= 4 for r in sat), len(sat))}}
+    ep = max(r[2] for r in rows)
+    if ep:
+        out["most_eating_at_once"] = {"people": ep, "at": hm(next(r[0] for r in rows if r[2] == ep))}
+    win, best = max(3, round(180 / SAMPLE_S)), None                    # liveliest 3 minutes (avg 2+ people in view)
+    for i in range(len(rows) - win + 1):
+        w = rows[i:i + win]
+        n, talk = sum(r[4] for r in w), sum(r[3] for r in w)
+        if n >= 2 * win and (best is None or talk / n > best[0]):
+            best = (talk / n, w[0][0], n / win)
+    if best and best[0] > 0:
+        out["liveliest_conversation"] = {"from": hm(best[1]), "talking_pct": round(100 * best[0]),
+                                         "people_avg": round(best[2], 1)}
+    return out
+
+
 def aggregate(samples, t0, t1):
     names = room_names()
     env = env_stats(t0, t1)
@@ -392,6 +428,7 @@ def aggregate(samples, t0, t1):
             "objects_avg": {k: round(v, 1) for k, v in sorted(objs.items(), key=lambda x: -x[1]) if v >= 0.3},
             "timeline_10min": timeline,
             **({"tables": table_stats(ss)} if any(x.get("tbl") for x in ss) else {}),
+            **({"lunch_moments": lm} if any(x.get("tbl") for x in ss) and (lm := lunch_moments(ss)) else {}),
             **({"environment": {k: v for k, v in env[room].items() if k not in ("_steps", "now")}} if room in env else {}),
             # team work at each room temperature (whole degrees): obs = person-observations, the weight for merging days
             **({"by_temp": {str(T): {"minutes": round(a["moments"] * SAMPLE_S / 60), "obs": a["obs"],
@@ -462,25 +499,33 @@ Keep the whole report under 580 words."""
 
 LUNCH_SYSTEM = SYSTEM.split("Output format (exactly):")[0] + """This report is about the LUNCH BREAK only. Lunch is
 recovery and social time, not work time: never judge how long people ate or talked, and never call it unproductive.
-'tables' gives the table monitor (Conference table, kitchen counters): how full, eating, food/tiffins seen, and the
-distribution of sitting and meal minutes. 'kitchen task' = at the microwave, sink or fridge. Talking comes from
-mouth movement and is missed when faces are turned away.
+In the KITCHEN the team has no table: people sit together ON THE FLOOR in a circle (the area 'Kitchen floor (lunch
+circle)') and eat from their tiffins. There, 'seated' = sitting on the floor in that area (people standing or walking
+through are not counted); 'food'/'related' = tiffins, plates, roti, rice, glasses... seen on the floor. 'tables' gives
+the monitor of each area (how full, eating, food seen, the spread of sitting and meal minutes). 'lunch_moments' gives
+notable moments with times (first to sit, fullest circle, most eating at once, liveliest conversation, group sizes).
+'kitchen task' = at the microwave, sink or fridge. Talking comes from mouth movement and is missed when faces are
+turned away from the camera (likely for people with their back to it in a circle), so treat talking % as a minimum.
 
 Output format (exactly):
 TITLE: <max 10 words>
 SUMMARY: <one sentence, max 30 words>
 then Markdown with these sections:
 ## Key takeaways   (3-5 bullets)
-## Lunch at a glance   (a small Markdown table, one row per room: avg people, peak, sitting %, eating %, talking %)
-## Sitting and eating   (how many sat at the table, typical sitting minutes, meals and their typical length, food and
-   tiffins seen, when the table was fullest)
-## Conversation and togetherness   (talking %, groups vs eating alone, how this changed through the hour)
-## Kitchen use   (visits, microwave/sink/fridge, standing time, likely queues at the microwave)
+## Lunch at a glance   (a small Markdown table, one row per room: avg people, peak sitting, sitting minutes (median),
+   meals seen, eating people peak, talking %)
+## Moments of the hour   (3-6 bullets, each starting with the time in bold, from 'lunch_moments' and the timeline:
+   e.g. first to sit down, circle fullest, most eating together, liveliest conversation, circle breaking up)
+## Sitting and eating   (how many sat down, typical and longest sitting minutes, meals and their typical length, food
+   and tiffins seen and how often)
+## Conversation and togetherness   (talking %, eating alone vs small group vs whole circle, how this changed)
+## Kitchen use   (microwave/sink/fridge visits, standing time, likely queues at the microwave)
 ## Rhythm of the hour   (10-minute timeline: arrivals, peak, leaving)
-## Organisational-behaviour reading   (lunch as recovery and social glue; shared vs solo meals; space use)
-## Suggestions for the team   (2-3 bullets about the space/schedule, e.g. microwave queue, seating)
+## Organisational-behaviour reading   (lunch as recovery and social glue; shared vs solo meals; the shared floor
+   circle as an informal space; inclusion)
+## Suggestions for the team   (2-3 bullets about the space/schedule, e.g. floor mats, microwave queue, timing)
 ## Data quality and limits
-Keep the whole report under 500 words."""
+Keep the whole report under 550 words."""
 
 
 def ask_ai(stats, t0, t1, kind, day_stats):

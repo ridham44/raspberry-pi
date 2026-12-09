@@ -1,7 +1,8 @@
 "use client";
-// Lunch: live Kitchen + Conference cameras and the AI lunch reports.
-// At 12:55-14:05 the office PC runs the AI on these two cameras (pcedge/ai_schedule.yaml) with the table monitor
-// (sitting, eating, tiffins/food on the table) and talking detection; at 14:05 it writes the lunch report (13:00-14:00).
+// Lunch: the live Kitchen camera and the AI lunch reports.
+// At 12:55-14:05 the office PC runs the AI on the Kitchen camera (pcedge/ai_schedule.yaml): the team sits on the floor
+// there in a circle; the table monitor (floor area) measures sitting, eating, tiffins/food, plus talking detection.
+// At 14:05 it writes the lunch report (13:00-14:00). The Conference room can be added back in LUNCH_CAMS + the schedule.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase, GATEWAY_DEVICE } from "@/lib/supabase";
 import PageHeader from "@/components/ui/PageHeader";
@@ -13,8 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ReportView, type Meta, type Report } from "@/components/dashboard/Dashboard";
 
 const LUNCH_CAMS = [
-  { key: "ch07", room: "Conference", title: "Conference room", note: "Lunch table: who sits, eating, tiffins and food on the table" },
-  { key: "ch09", room: "Kitchen", title: "Kitchen", note: "Microwave, sink and fridge visits; food on the counters" },
+  { key: "ch09", room: "Kitchen", title: "Kitchen", note: "Lunch circle on the floor: who sits, eating, tiffins and food, talking; microwave, sink and fridge visits" },
 ];
 const WINDOW = { aiFrom: "12:55", aiTo: "14:05", from: "13:00", to: "14:00" };
 type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number> };
@@ -81,8 +81,8 @@ export default function LunchPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Lunch" icon="utensils" eyebrow="Kitchen and Conference room"
-        description={<>How the team spends lunch: sitting, eating, talking and kitchen use, analysed live between {WINDOW.from} and {WINDOW.to}. Team level only: no names, no individual scores, no video stored.</>}
+      <PageHeader title="Lunch" icon="utensils" eyebrow="Kitchen"
+        description={<>How the team spends lunch in the kitchen circle: sitting, eating, talking and kitchen use, analysed live between {WINDOW.from} and {WINDOW.to}. Team level only: no names, no individual scores, no video stored.</>}
         meta={<>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1 text-xs text-muted ring-1 ring-line">
             <span className={`h-1.5 w-1.5 rounded-full ${lunchOn ? "bg-good animate-pulse" : "bg-faint"}`} />
@@ -95,7 +95,7 @@ export default function LunchPage() {
         actions={<Button variant="outline" icon="spark" loading={asking} onClick={askNow}>Lunch report now</Button>} />
 
       {/* ------------------------------------------------ live cameras */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className={`grid gap-5 ${LUNCH_CAMS.length > 1 ? "lg:grid-cols-2" : ""}`}>
         {LUNCH_CAMS.map((c) => {
           const running = !!ai[c.key];
           const src = !base ? null : running ? `${base}/ai/${c.key}/video` : `${base}/snap/${c.key}.jpg?t=${tick}`;
@@ -105,7 +105,7 @@ export default function LunchPage() {
                 actions={<span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${running ? "bg-accent/10 text-accent ring-accent/30" : "bg-subtle text-muted ring-line"}`}>
                   {running ? <><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />AI live</> : "Snapshot"}
                 </span>} />
-              <div className="relative aspect-video bg-black">
+              <div className={`relative aspect-video bg-black ${LUNCH_CAMS.length === 1 ? "mx-auto max-w-5xl" : ""}`}>
                 {src ? <img key={running ? "ai" : "snap"} src={src} alt={`${c.title} camera`} className="h-full w-full object-contain" />
                   : <div className="grid h-full place-items-center text-sm text-white/70">Connecting to the office PC…</div>}
                 {!running && src && <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-1 text-[11px] text-white">
@@ -122,7 +122,7 @@ export default function LunchPage() {
           {today === null ? <Skeleton className="h-32 w-full" />
             : steps.every((r) => r.steps.length === 0)
               ? <EmptyState compact icon="clock" title="Nothing yet today" description={`Fills in from ${WINDOW.from} while the lunch AI runs.`} />
-              : <div className="grid gap-5 lg:grid-cols-2">
+              : <div className={`grid gap-5 ${steps.length > 1 ? "lg:grid-cols-2" : ""}`}>
                 {steps.map((r) => (
                   <div key={r.key}>
                     <p className="mb-2 text-sm font-semibold">{r.room}</p>

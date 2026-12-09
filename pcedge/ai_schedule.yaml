@@ -6,5 +6,5 @@ sessions:
     days: [mon, tue, wed, thu, fri, sat]
     from: "12:55"            # a few minutes early: the AI needs ~1 minute to start and settle
     to: "14:05"
-    cams: [ch09, ch07]       # Kitchen + Conference room (where the team eats); Development is off meanwhile
+    cams: [ch09]             # Kitchen only (the team sits on the floor there); add ch07 for the Conference room
     report: {from: "13:00", to: "14:00", kind: lunch}

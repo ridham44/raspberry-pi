@@ -1,9 +1,10 @@
 # Per-camera settings on top of the generated slot config (pcedge/setup_pc.py merges these into slots/chNN/cabin.yaml).
 # Lunch cameras: the table monitor (who sits at the table, eating, meals, food/tiffins on it) with the lunch-word
 # detector (cabin/models/yoloe/yoloe-11s-lunch.pt: tiffin box, steel lunch box, plate, roti, rice, glass ...),
-# and talking detection (face mouth movement). These cost memory, so they are on only for these two cameras,
-# which run at lunch time (pcedge/ai_schedule.yaml) instead of the two Development cameras.
-# Table zones are corners of the table in the camera picture, 0-1 of width/height (drawn on 8 Dec 2026 snapshots).
+# and talking detection (face mouth movement). These cost memory, so they are on only for the lunch cameras,
+# which run at lunch time (pcedge/ai_schedule.yaml) instead of the Development cameras. Since 9 Dec only the
+# Kitchen (ch09) is analysed at lunch; the Conference settings stay here for when it is wanted again.
+# Zones are corners of the area in the camera picture, 0-1 of width/height.
 
 ch07:                                  # Conference room: the team eats lunch at this table
   features: {face: true}
@@ -24,18 +25,26 @@ ch07:                                  # Conference room: the team eats lunch at
         name: Conference table
         zone: [[0.106, 0.486], [0.297, 0.339], [0.516, 0.5], [0.695, 0.833], [0.672, 1.0], [0.3125, 1.0], [0.219, 0.806]]
 
-ch09:                                  # Kitchen (pantry): heating tiffins, washing boxes, water; some may eat here
-  features: {face: true}
-  table_monitor:                       # light: COCO objects only (cup, bowl, bottle...), no YOLOE / hand check (CPU)
+ch09:                                  # Kitchen: the team sits on the FLOOR here in a group and eats lunch (tiffins)
+  features: {face: true}               # face = talking (mouth movement)
+  table_monitor:                       # the only lunch camera (9 Dec): full lunch detection, as on ch07
     enabled: true
-    eating_check: false
-    yoloe: false
+    eating_check: true                 # hand-to-mouth (MediaPipe hands + face), counts while food/tiffins are seen
+    yoloe: true                        # lunch words: tiffin box, steel plate, roti, rice, glass, spoon ...
+    yoloe_model: models/yoloe/yoloe-11s-lunch_openvino_model
     table_model: models/table/use-yoloe-lunch-instead.pt
-    rules: {count_standing_near: true, max_occlusion: 0.95, min_visibility: 0.3}   # standing at the counter counts
+    yoloe_every_s: 8.0
+    yoloe_imgsz: 512                   # must match the OpenVINO export size
+    crop_imgsz: 512
+    eating_check_every_s: 2.0
+    # people sitting on the floor cover most of it: normal at lunch, not 'view unclear'
+    rules: {max_occlusion: 0.97, min_visibility: 0.25, seat_grace_s: 30.0, eat_finish_s: 240.0}
     tables:
-      - id: kitchen_side_counter
-        name: Kitchen side counter
-        zone: [[0.0, 0.30], [0.17, 0.16], [0.30, 0.10], [0.34, 0.17], [0.22, 0.30], [0.10, 0.50], [0.02, 0.80], [0.0, 0.82]]
-      - id: kitchen_back_counter
-        name: Kitchen back counter (sink, microwave)
-        zone: [[0.31, 0.02], [0.47, 0.0], [0.48, 0.12], [0.36, 0.15]]
+      - id: kitchen_floor
+        name: Kitchen floor (lunch circle)
+        floor: true                    # only people SITTING on/at this floor area count (walking through does not)
+        interaction_margin: 0.15       # people at the edge sit against the counters / ladder
+        # drawn by the user on the 9 Dec 2026 snapshot (the open floor between the stools, ladder and buckets)
+        zone: [[0.234, 0.442], [0.329, 0.401], [0.424, 0.394], [0.478, 0.321], [0.519, 0.304], [0.573, 0.35],
+               [0.594, 0.442], [0.587, 0.539], [0.614, 0.659], [0.675, 0.829], [0.682, 0.913], [0.662, 0.978],
+               [0.587, 0.993], [0.315, 0.998], [0.145, 0.925], [0.179, 0.732], [0.207, 0.563]]
