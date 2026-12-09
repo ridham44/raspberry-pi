@@ -321,31 +321,59 @@ def _mmss(s):
     return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
 
 
-def table_detail_md(ss, t0, t1):
-    """Data section for lunch / Conference reports (asked for by the user, 9 Dec): per anonymous person number the
-    time at the table and eating (start, end, eating time, bites), how long food / plates were seen and how long the
-    table was occupied with food, and a minute-by-minute timeline. Built from the recorded numbers (samples + the
-    camera's table_events CSV), not written by the AI. Person numbers are the camera's, never names."""
+def _mins(s):
+    """Rounded minutes for people-facing text: 'about 10 min' reads better than '9 min 49 s' for an estimate."""
+    m = s / 60
+    return "under 1 min" if m < 1 else f"about {round(m)} min"
+
+
+def _spans(times, join_s=300):
+    """Sorted timestamps -> [[first, last], ...], joining points less than join_s apart."""
+    out = []
+    for t in sorted(times):
+        if out and t - out[-1][1] <= join_s:
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return out
+
+
+def _overlap(a0, a1, spans):
+    return sum(max(0, min(a1, b1) - max(a0, b0)) for b0, b1 in spans)
+
+
+DISH_WORDS = ("plate", "bowl", "tiffin", "lunch box", "roti", "rice", "food")
+
+
+def _clean_item(x):
+    x = x.replace("food on plate", "food on a plate").replace("food on bowl", "food in a bowl")
+    return x
+
+
+def table_detail(ss, t0, t1):
+    """Data section for lunch / Conference reports (asked for by the user, 9 Dec), built from the recorded numbers
+    (samples + the camera's table_events CSV), not written by the AI. Returns (markdown, {room: team summary}).
+
+    Meal time per person = time that person sat at the table WHILE food was on it (an estimate the data supports).
+    Hand-to-mouth bites are only seen when a hand and the face are both visible to the camera, so they are shown as
+    'eating confirmed by camera', never as the meal length. Person numbers are the camera's anonymous ones, never
+    names; the team summary that goes to the AI has no person numbers."""
     import csv
     ss = sorted([s for s in ss if any(t.get("id") for t in s.get("tbl") or [])], key=lambda s: s["t"])
     if not ss:
-        return ""
+        return "", {}
     hm = lambda t: dt.datetime.fromtimestamp(t, IST).strftime("%H:%M")
-    hms = lambda t: dt.datetime.fromtimestamp(t, IST).strftime("%H:%M:%S")
     names = room_names()
-    out = []
+    out, summary = [], {}
     for cam in sorted({s["cam"] for s in ss}):
         cs = [s for s in ss if s["cam"] == cam]
         room = names.get(cam, (cs[0]["room"],))[0]
-        # --- per person: time at the table (latest total per number) + eating from the table events
-        seats = {}
-        for s in cs:
-            for tb in s["tbl"]:
-                for z in tb.get("seats") or []:
-                    if z.get("no") is not None:
-                        seats[z["no"]] = z
-        eat = collections.defaultdict(list)            # person no -> [[start, end|None, bites]]
+        floor = any("floor" in (t.get("id") or "") for s in cs for t in s["tbl"])
+        area = "the lunch circle" if floor else "the table"
+        # ---- the camera's own event log: eating moments, food seen between samples, people count per minute
         day = dt.datetime.fromtimestamp(t0, IST)
+        eat = collections.defaultdict(list)            # person no -> [[start, end|None, bites]]
+        food_t, ev_min = [], collections.defaultdict(lambda: {"n": 0, "food": set(), "eat": False})
         f = PC / "slots" / cam / "logs" / f"table_events_{day:%Y%m%d}.csv"
         if f.exists():
             for r in csv.DictReader(f.open(encoding="utf-8", errors="ignore")):
@@ -353,77 +381,186 @@ def table_detail_md(ss, t0, t1):
                     t = dt.datetime.fromisoformat(r["time"]).replace(tzinfo=IST).timestamp()
                 except Exception:
                     continue
-                m = re.match(r"Person (\d+) started eating", r.get("notes") or "")
-                if m and t0 <= t <= t1:
-                    eat[int(m.group(1))].append([t, None, None])
-                m = re.match(r"Person (\d+) finished eating at (\d\d:\d\d:\d\d) \(meal \d+ min, (\d+) bites\)", r.get("notes") or "")
+                notes = r.get("notes") or ""
+                m = re.match(r"Person (\d+) finished eating at (\d\d:\d\d:\d\d) \(meal \d+ min, (\d+) bites\)", notes)
                 if m and t0 <= t <= t1 + 900:
                     end = dt.datetime.combine(day.date(), dt.time.fromisoformat(m.group(2)), IST).timestamp()
                     ml = [x for x in eat[int(m.group(1))] if x[1] is None and x[0] <= end]
                     if ml:
                         ml[-1][1], ml[-1][2] = end, int(m.group(3))
-        rows = []
-        for no in sorted(set(seats) | set(eat)):
-            z, ml = seats.get(no) or {}, eat.get(no) or []
-            et = sum(((e or min(t1, cs[-1]["t"])) - st) for st, e, _ in ml)
-            rows.append(f"| Person {no} | {_mmss(z.get('s') or 0)} | "
-                        + ("; ".join(f"{hms(st)}–{hms(e) if e else 'still eating at the end'}" for st, e, _ in ml) or "not seen")
-                        + f" | {_mmss(et) if ml else '–'} | {sum(b or 0 for *_, b in ml) or '–'} |")
-        # --- food / plates / occupied with food: each sample counts until the next one (max 60 s; gaps = no data)
-        dur = collections.Counter()
-        first_food = last_food = None
-        for i, s in enumerate(cs):
-            step = min(60, (cs[i + 1]["t"] if i + 1 < len(cs) else s["t"] + 20) - s["t"])
-            tb = [t for t in s["tbl"] if t.get("id")]
-            food = any(t["food"] for t in tb)
-            dish = any(any(k in x for k in ("plate", "bowl", "tiffin", "lunch box")) for t in tb for x in t["food"] + t["related"])
-            seated = sum(t["seated"] for t in tb)
-            dur["observed"] += step
-            dur["food"] += step * food
-            dur["dish"] += step * dish
-            dur["occupied"] += step * (seated > 0)
-            dur["occ_food"] += step * (seated > 0 and food)
-            dur["eating"] += step * any(t["eating"] for t in tb)
-            if food:
-                first_food = first_food or s["t"]
-                last_food = s["t"]
+                if not t0 <= t <= t1:
+                    continue
+                e = ev_min[hm(t)]
+                m = re.match(r"Person (\d+) started eating", notes)
+                if m:
+                    eat[int(m.group(1))].append([t, None, None])
+                    food_t.append(t)
+                    e["eat"] = True
+                items = [x for x in (r.get("food_items") or "").split("|") if x]
+                if items:
+                    food_t.append(t)
+                    e["food"] |= set(items) | {x for x in (r.get("objects") or "").split("|")
+                                               if any(k in x for k in ("plate", "bowl", "tiffin", "cup", "bottle", "lunch box"))}
+                try:
+                    e["n"] = max(e["n"], int(r.get("person_count") or 0))
+                except ValueError:
+                    pass
+        # camera data gaps (more than 2 minutes without a sample). The first sample after a gap carries the monitor's
+        # frozen state from before it (seen 9 Dec: '3 seated' at 14:43 while the event log shows nobody), so it is only
+        # used for the seat totals, not for food or the timeline.
         gaps = [(cs[i]["t"], cs[i + 1]["t"]) for i in range(len(cs) - 1) if cs[i + 1]["t"] - cs[i]["t"] > 120]
-        if cs[0]["t"] - t0 > 120:
-            gaps.insert(0, (t0, cs[0]["t"]))
-        if t1 - cs[-1]["t"] > 120:
-            gaps.append((cs[-1]["t"], t1))
-        area = "the floor circle" if any("floor" in (t.get("id") or "") for s in cs for t in s["tbl"]) else "the table"
-        # --- minute timeline
+        lead = (t0, cs[0]["t"]) if cs[0]["t"] - t0 > 120 else None
+        tail = (cs[-1]["t"], t1) if t1 - cs[-1]["t"] > 120 else None
+        stale = {b for _, b in gaps}
+        # ---- samples: food / dishes seen, seat totals per person number
+        series = collections.defaultdict(list)        # person no -> [(t, seat seconds)]
+        for s in cs:
+            tb = [t for t in s["tbl"] if t.get("id")]
+            for t in tb:
+                for z in t.get("seats") or []:
+                    if z.get("no") is not None:
+                        series[z["no"]].append((s["t"], z.get("s") or 0))
+            if s["t"] in stale:
+                continue
+            if any(t["food"] or t["eating"] or any(any(k in x for k in DISH_WORDS[:4]) for x in t["related"]) for t in tb):
+                food_t.append(s["t"])
+        food = []
+        for a, b in _spans(food_t):                                # food seen just before and just after a camera
+            if food and any(ga - 120 <= food[-1][1] and a <= gb + 120 for ga, gb in gaps):   # outage: it stayed there
+                food[-1][1] = b
+            else:
+                food.append([a, b])
+        food = [[a, max(b, a + 30)] for a, b in food]             # a single sighting still means ~one sample of food
+        food_s = sum(b - a for a, b in food)
+        # ---- per person: sitting span, meal time (seated while food was on the table), bites seen
+        people = []
+        for no, pts in series.items():
+            s_end = max(v for _, v in pts)
+            if s_end < 60:
+                continue                                           # passing through / a re-numbered short visit
+            rising = [t - v for (t, v), (_, pv) in zip(pts, [(0, -1)] + pts[:-1]) if v > pv] or [pts[0][0] - pts[0][1]]
+            st = max(min(rising), t0)                              # monitor numbers can lag; earliest is truest
+            en = min(st + s_end, t1)
+            meal = min(_overlap(st, en, food), s_end)
+            in_gap = any(a <= en <= b + 60 for a, b in gaps + ([tail] if tail else []))
+            people.append({"no": no, "st": st, "en": en, "sit": s_end, "meal": meal, "open": in_gap,
+                           "eat": eat.get(no) or []})
+        people.sort(key=lambda p: p["no"])
+        short = len([no for no, pts in series.items() if max(v for _, v in pts) < 60])
+        # when food was rarely visible (e.g. tiffins on the floor hidden by the circle), meal time falls back to sitting time
+        sat_s = sum(p["sit"] for p in people)
+        food_hidden = floor and sat_s > 0 and sum(p["meal"] for p in people) < 0.25 * sat_s
+        for p in people:
+            if food_hidden:
+                p["meal"] = p["sit"]
+        rows = []
+        for i, p in enumerate(people, 1):
+            bites = sum(b or 0 for *_, b in p["eat"])
+            if p["eat"]:
+                e0 = min(x[0] for x in p["eat"])
+                e1 = max((x[1] or x[0]) for x in p["eat"])
+                conf = (f"Yes, at {hm(e0)}" if bites <= 1 or e1 - e0 < 60 else f"Yes, {hm(e0)}–{hm(e1)} ({bites} times)")
+            elif p["meal"] >= 60:
+                conf = "Not visible from this camera angle"
+            else:
+                conf = "–"
+            end = hm(p["en"]) + (" or later*" if p["open"] else "")
+            rows.append(f"| Person {p['no']} | {hm(p['st'])}–{end} | {_mins(p['sit'])} | "
+                        f"{_mins(p['meal']) if p['meal'] >= 30 else 'no food seen'} | {conf} |")
+        meals = sorted(p["meal"] / 60 for p in people if p["meal"] >= 60)
+        med = round(meals[len(meals) // 2]) if meals else None
+        # ---- minute by minute (samples first, the event log for minutes between samples)
         by = collections.defaultdict(list)
         for s in cs:
-            by[hm(s["t"])].append(s)
-        tl = []
-        for m, g in sorted(by.items()):
-            tb = [t for s in g for t in s["tbl"] if t.get("id")]
-            food = sorted({x for t in tb for x in t["food"]})
-            dishes = sorted({x for t in tb for x in t["related"]})
-            tl.append(f"| {m} | {max(s['n'] for s in g)} | {max(t['seated'] for t in tb)} | {max(t['eating'] for t in tb)} | "
-                      f"{', '.join(food) or '–'} | {', '.join(dishes) or '–'} |")
-        out += [f"### {room}: each person (anonymous camera numbers)",
-                f"| Person | Time at {area} | Eating seen (start–end) | Eating time | Bites (hand to mouth) |",
+            if s["t"] not in stale:
+                by[hm(s["t"])].append(s)
+        tl, miss = [], None
+        m0 = dt.datetime.fromtimestamp(t0, IST).replace(second=0, microsecond=0)
+        n_min = int((t1 - m0.timestamp()) // 60)
+        for k in range(n_min):
+            mt = m0 + dt.timedelta(minutes=k)
+            key = mt.strftime("%H:%M")
+            g, e = by.get(key), ev_min.get(key)
+            if not g and not (e and (e["n"] or e["food"] or e["eat"])):
+                miss = miss or key
+                continue
+            if miss:
+                last = f"{(mt - dt.timedelta(minutes=1)):%H:%M}"
+                tl.append(f"| {miss if miss == last else miss + '–' + last} | – | – | – | no camera data |")
+                miss = None
+            tb = [t for s in g or [] for t in s["tbl"] if t.get("id")]
+            seated = max([t["seated"] for t in tb] + [0])
+            if not g and e:
+                seated = e["n"]
+            items = {x for t in tb for x in t["food"] + t["related"]} | (e["food"] if e else set())
+            items = sorted({_clean_item(x) for x in items})
+            if "food on a plate" in items and "plate" in items:
+                items.remove("plate")
+            if "food in a bowl" in items and "bowl" in items:
+                items.remove("bowl")
+            has_food = _overlap(mt.timestamp(), mt.timestamp() + 60, food) > 0
+            eating = any(t["eating"] for t in tb) or bool(e and e["eat"])
+            if food_hidden:                                        # food not visible on the floor: describe the circle
+                what = ("Lunch circle, " + ("1 person" if seated == 1 else f"{seated} people")) if seated else "Empty"
+            else:
+                what = ("Meal together" if seated >= 2 and has_food else "Meal, 1 person" if seated == 1 and has_food
+                        else "Food on the table, nobody sitting" if has_food else "Sitting, no food" if seated else "Empty")
+            tl.append(f"| {key} | {seated} | {'yes' if has_food else 'not visible' if food_hidden else '–'} | {', '.join(items) or '–'} | "
+                      f"{what}{' (eating seen)' if eating else ''} |")
+        if miss:
+            tl.append(f"| {miss}–{(m0 + dt.timedelta(minutes=n_min - 1)):%H:%M} | – | – | – | no camera data |")
+        all_gaps = ([lead] if lead else []) + gaps + ([tail] if tail else [])
+        gap_txt = ", ".join(f"{hm(a)}–{hm(b)}" for a, b in all_gaps)
+        occ = []                                                   # union of everyone's sitting spans
+        for a, b in sorted((p["st"], p["en"]) for p in people):
+            if occ and a <= occ[-1][1]:
+                occ[-1][1] = max(occ[-1][1], b)
+            else:
+                occ.append([a, b])
+        occ_food = sum(b - a for a, b in occ) if food_hidden else sum(_overlap(a, b, food) for a, b in occ)
+        # ---- markdown
+        out += [f"### {room}: each person",
+                f"| Person | At {area} | Sitting time | Meal time (estimate) | Eating confirmed by camera |",
                 "|---|---|---|---|---|", *(rows or ["| – | – | – | – | – |"]), "",
-                "Person numbers are the camera's own anonymous numbers, not names. One person can get a second number "
-                "after leaving and coming back, and eating is only counted when the hand-to-mouth movement is seen.", "",
-                f"### {room}: food on {area}",
-                "| Measure | Time |", "|---|---|",
-                f"| Observed | {_mmss(dur['observed'])} ({hm(cs[0]['t'])}–{hm(cs[-1]['t'])}) |",
-                f"| Food seen on the table | {_mmss(dur['food'])}"
-                + (f" (first {hms(first_food)}, last {hms(last_food)})" if first_food else "") + " |",
-                f"| Plates / bowls / tiffins seen | {_mmss(dur['dish'])} |",
-                f"| Someone sitting at {area} | {_mmss(dur['occupied'])} |",
-                f"| {area[4:].capitalize()} occupied WITH food | {_mmss(dur['occ_food'])} |",
-                f"| Moments someone was seen eating | {_mmss(dur['eating'])} |", ""]
-        if gaps:
-            out += ["No data (camera unreachable or PC not keeping up): " + ", ".join(f"{hms(a)}–{hms(b)}" for a, b in gaps), ""]
-        out += [f"### {room}: minute by minute",
-                f"| Time | People in view | Sitting at {area} | Eating | Food seen | Dishes / cups seen |",
-                "|---|---|---|---|---|---|", *tl, ""]
-    return "## Data: people, food and timeline\n\n" + "\n".join(out)
+                ("**How to read this.** *Meal time* = time the person sat at " + area + " while food was in front of the "
+                 "group" + (" (on the floor the tiffins were mostly hidden from the camera, so here it is the time sitting "
+                            "in the circle during lunch)" if food_hidden else "")
+                 + ". *Eating confirmed by camera* = a hand-to-mouth movement was actually seen; it needs the face and "
+                 "a hand both facing the camera, so for people sitting with their back or side to it, eating happens but "
+                 "cannot be confirmed. Person numbers are the camera's anonymous numbers, not names."
+                 + (f" {short} very short visits (under 1 minute, e.g. walking past) are left out." if short else "")
+                 + (" \\* The person was still there when camera data stopped, so the real time is longer." if any(p["open"] for p in people) else "")),
+                "",
+                f"### {room}: food and the table",
+                "| Measure | Value |", "|---|---|",
+                f"| Food on {area} | " + (", ".join(f"{hm(a)}–{hm(b)}" for a, b in food) + f" ({_mins(food_s)})" if food
+                                         else "not visible to the camera (tiffins hidden inside the circle)" if floor else "not seen") + " |",
+                f"| People who {'sat in the circle' if food_hidden else 'sat with food'} | {len(meals)} |",
+                f"| Typical meal time per person | " + (f"about {med} min (range {round(meals[0])}–{round(meals[-1])} min)" if meals else "–") + " |",
+                f"| {area[4:].capitalize()} occupied{'' if food_hidden else ' with food'} | {_mins(occ_food) if occ_food else '–'} |",
+                f"| Dishes seen | " + (", ".join(sorted({_clean_item(x) for s in cs for t in s['tbl'] if t.get('id')
+                                                            for x in t['food'] + t['related']})) or "–") + " |",
+                f"| Camera data missing | {gap_txt or 'none'} |", "",
+                f"### {room}: minute by minute",
+                f"| Time | People at {area} | Food | Seen on {area} | What was happening |",
+                "|---|---|---|---|---|", *tl, ""]
+        summary[room] = {
+            "people_who_sat_1min_plus": len(people), "people_who_sat_with_food": len(meals),
+            "meal_minutes_per_person": {"typical": med, "shortest": round(meals[0]) if meals else None,
+                                        "longest": round(meals[-1]) if meals else None},
+            "meal_time_method": ("time sitting in the lunch circle (food mostly hidden from the camera)" if food_hidden
+                                 else "time seated while food was on the table"),
+            "food_on_table": [f"{hm(a)}-{hm(b)}" for a, b in food],
+            "people_with_eating_confirmed_by_camera": sum(1 for p in people if p["eat"]),
+            "camera_data_missing": [f"{hm(a)}-{hm(b)}" for a, b in all_gaps],
+            "note": "Eating is only confirmed by the camera when a face and a hand face it; people with their back to "
+                    "the camera eat without being confirmed. Use meal_minutes_per_person as the meal length.",
+        }
+    return "## Data: people, food and timeline\n\n" + "\n".join(out), summary
+
+
+def table_detail_md(ss, t0, t1):
+    return table_detail(ss, t0, t1)[0]
 
 
 def lunch_moments(ss):
@@ -619,6 +756,11 @@ circle)') and eat from their tiffins. There, 'seated' = sitting on the floor in 
 through are not counted); 'food'/'related' = tiffins, plates, roti, rice, glasses... seen on the floor. 'tables' gives
 the monitor of each area (how full, eating, food seen, the spread of sitting and meal minutes). 'lunch_moments' gives
 notable moments with times (first to sit, fullest circle, most eating at once, liveliest conversation, group sizes).
+'meal_estimate' (per room) is the most reliable eating measure: meal minutes per person = time seated while food
+was on the table (or time in the lunch circle when the floor hides the food). Use it for how long people ate. The
+table monitor's 'meals_seen' / 'meal_minutes_median' and eating counts only cover moments when a hand-to-mouth movement
+faced the camera; people sitting with their back or side to it eat without being seen, so never report a 1-second or
+0-minute meal and never say someone did not eat. Mention camera_data_missing once, plainly, in Data quality.
 'kitchen task' = at the microwave, sink or fridge. Talking comes from mouth movement and is missed when faces are
 turned away from the camera (likely for people with their back to it in a circle), so treat talking % as a minimum.
 
@@ -628,11 +770,11 @@ SUMMARY: <one sentence, max 30 words>
 then Markdown with these sections:
 ## Key takeaways   (3-5 bullets)
 ## Lunch at a glance   (a small Markdown table, one row per room: avg people, peak sitting, sitting minutes (median),
-   meals seen, eating people peak, talking %)
+   people who ate, typical meal minutes from meal_estimate, talking %)
 ## Moments of the hour   (3-6 bullets, each starting with the time in bold, from 'lunch_moments' and the timeline:
    e.g. first to sit down, circle fullest, most eating together, liveliest conversation, circle breaking up)
-## Sitting and eating   (how many sat down, typical and longest sitting minutes, meals and their typical length, food
-   and tiffins seen and how often)
+## Sitting and eating   (how many sat down, typical and longest sitting minutes, typical meal length from
+   meal_estimate, food and tiffins seen and how often)
 ## Conversation and togetherness   (talking %, eating alone vs small group vs whole circle, how this changed)
 ## Kitchen use   (microwave/sink/fridge visits, standing time, likely queues at the microwave)
 ## Rhythm of the hour   (10-minute timeline: arrivals, peak, leaving)
@@ -647,6 +789,11 @@ CONFERENCE_SYSTEM = SYSTEM.split("Output format (exactly):")[0] + """This report
 the period given. The room is used for meetings, calls, lunch at its table and sometimes solo work. 'tables' gives the
 table monitor of the conference table (how many sat at it, how long, food / cups / phones on it, meals seen).
 Talking comes from mouth movement and is missed when faces are turned away from the camera: treat it as a minimum.
+'meal_estimate' (per room) is the most reliable eating measure: meal minutes per person = time seated while food
+was on the table (or time in the lunch circle when the floor hides the food). Use it for how long people ate. The
+table monitor's 'meals_seen' / 'meal_minutes_median' and eating counts only cover moments when a hand-to-mouth movement
+faced the camera; people sitting with their back or side to it eat without being seen, so never report a 1-second or
+0-minute meal and never say someone did not eat. Mention camera_data_missing once, plainly, in Data quality.
 Never judge a meeting's value or a person; describe how the room was used.
 
 Output format (exactly):
@@ -655,10 +802,11 @@ SUMMARY: <one sentence, max 30 words>
 then Markdown with these sections:
 ## Key takeaways   (3-5 bullets)
 ## Room use at a glance   (a small Markdown table: minutes observed, room occupied %, avg people, peak, sitting %,
-   talking %, people who sat 1 min+)
+   talking %, people who sat 1 min+, typical meal minutes)
 ## What the room was used for   (meetings / group talk, lunch or snacks at the table, phone calls, laptop work,
    empty time - with the evidence from the numbers)
-## At the table   (sitting minutes, food / cups / bottles / phones seen and how often, meals seen)
+## At the table   (sitting minutes, when food was on the table, typical meal minutes per person from meal_estimate,
+   food / cups / bottles / phones seen)
 ## Rhythm   (the 10-minute timeline: when it filled, peaks, when it emptied)
 ## Organisational-behaviour reading   (shared space use, informal vs formal meetings, recovery)
 ## Suggestions   (2-3 bullets about the space or booking/scheduling, never about people)
@@ -784,10 +932,13 @@ Work desks...) as they are. Return ONLY a JSON object with the same keys: title,
 def to_gujarati(rep):
     """Gujarati version of a report (title, summary, markdown), or None."""
     src = {k: rep.get(k) or "" for k in ("title", "summary", "markdown")}
-    text, cost = chat(GU_SYSTEM, json.dumps(src, ensure_ascii=False), max_tokens=3500)
+    # the long data tables (numbers / times) do not fit in one translated answer: they stay as they are
+    src["markdown"], sep, data = src["markdown"].partition("## Data: people, food and timeline")
+    text, cost = chat(GU_SYSTEM, json.dumps(src, ensure_ascii=False), max_tokens=8000)
     m = re.search(r"\{.*\}", text, re.S)
     out = json.loads(m.group(0)) if m else None
     if out and all(k in out for k in src):
+        out["markdown"] = out["markdown"].rstrip() + ("\n\n" + sep + data if sep else "")
         return {**{k: out[k] for k in src}, "cost_usd": cost}
     return None
 
@@ -833,16 +984,20 @@ def make_report(t0, t1, kind, trigger, cams=None):
             if kind not in ("today", "lunch", "conference") and t0 - day0 > PERIOD:
                 day_stats = {k: {x: y for x, y in v.items() if x != "timeline_10min"}
                              for k, v in aggregate(load_samples(day0, t1), day0, t1).items()}
+            extra = ""
+            if kind in ("lunch", "conference"):               # per-person / food / timeline data section
+                try:
+                    extra, meal = table_detail(samples, t0, t1)
+                    for room, v in meal.items():               # team-level meal times so the AI text matches the tables
+                        if room in stats:
+                            stats[room]["meal_estimate"] = v
+                except Exception as e:
+                    log.warning("detail section failed: %s", e)
             try:
                 ai = ask_ai(stats, t0, t1, kind, day_stats)
                 rep = {**meta, "status": "ok", **ai, "rooms": sorted(stats), "stats": stats}
-                if kind in ("lunch", "conference"):           # per-person / food / timeline data section
-                    try:
-                        extra = table_detail_md(samples, t0, t1)
-                        if extra:
-                            rep["markdown"] = rep["markdown"].rstrip() + "\n\n" + extra
-                    except Exception as e:
-                        log.warning("detail section failed: %s", e)
+                if extra:
+                    rep["markdown"] = rep["markdown"].rstrip() + "\n\n" + extra
                 try:
                     rep["gu"] = to_gujarati(rep)                         # Gujarati version for the language switch
                 except Exception as e:
