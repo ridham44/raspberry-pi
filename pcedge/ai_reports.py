@@ -107,6 +107,8 @@ CATS = [("computer work", ("laptop", "typing", "keyboard", "computer", "monitor"
 def category(p):
     text = " ".join([str(p.get("doing") or "")] + [str(x) for x in p.get("near") or []]).lower()
     for name, words in CATS:
+        if name == "kitchen task" and (p.get("posture") or "?") in ("sitting", "lying"):
+            continue                                       # sitting on the floor beside the fridge is not using it
         if any(w in text for w in words):
             return name
     if p.get("talking"):
@@ -115,8 +117,11 @@ def category(p):
 
 
 def kitchen_task(p):
-    """Which kitchen task (microwave / sink / fridge), for the lunch report's kitchen section."""
-    text = " ".join([str(p.get("doing") or "")] + [str(x) for x in p.get("near") or []]).lower()
+    """Which kitchen task (microwave / sink / fridge), for the lunch report's kitchen section. Only when standing or
+    bending: people sitting on the floor next to the fridge were counted as 'at fridge' (9 Dec lunch)."""
+    if (p.get("posture") or "?") in ("sitting", "lying"):
+        return None
+    text =" ".join([str(p.get("doing") or "")] + [str(x) for x in p.get("near") or []]).lower()
     return next((k for k in ("microwave", "sink", "fridge") if k in text), None)
 
 
