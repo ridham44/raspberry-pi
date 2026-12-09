@@ -14,3 +14,4 @@ sessions:
     from: "14:22"
     to: "18:30"
     cams: [ch07, ch08]
+    report: {from: "14:22", to: "18:30", kind: conference, cams: [ch07]}   # Conference-only report at 18:30

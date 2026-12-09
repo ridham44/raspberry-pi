@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ reports: index ?? [], status, today, days: days ?? {}, pending });
 }
 
-// POST /api/ai-reports {"window": "30m" | "today" | "lunch"} -> asks the PC to generate a report now ("30m" = the latest period, now the last hour)
+// POST /api/ai-reports {"window": "30m" | "today" | "lunch" | "conference"} -> asks the PC to generate a report now ("30m" = the latest period, now the last hour)
 export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   if (typeof b?.translate === "string") {                      // Gujarati version of one report
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
       JSON.stringify({ type: "translate", id: b.translate }), { contentType: "application/json", upsert: true });
     return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ ok: true });
   }
-  const window = b?.window === "today" ? "today" : b?.window === "lunch" ? "lunch" : "30m";
+  const window = b?.window === "today" ? "today" : b?.window === "lunch" ? "lunch" : b?.window === "conference" ? "conference" : "30m";
   const name = `requests/${Date.now()}.json`;
   const { error } = await adminClient().storage.from(BUCKET)
     .upload(name, JSON.stringify({ window, at: new Date().toISOString() }), { contentType: "application/json", upsert: true });

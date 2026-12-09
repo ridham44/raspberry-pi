@@ -533,6 +533,29 @@ then Markdown with these sections:
 Keep the whole report under 550 words."""
 
 
+CONFERENCE_SYSTEM = SYSTEM.split("Output format (exactly):")[0] + """This report is about the CONFERENCE ROOM only, over
+the period given. The room is used for meetings, calls, lunch at its table and sometimes solo work. 'tables' gives the
+table monitor of the conference table (how many sat at it, how long, food / cups / phones on it, meals seen).
+Talking comes from mouth movement and is missed when faces are turned away from the camera: treat it as a minimum.
+Never judge a meeting's value or a person; describe how the room was used.
+
+Output format (exactly):
+TITLE: <max 10 words>
+SUMMARY: <one sentence, max 30 words>
+then Markdown with these sections:
+## Key takeaways   (3-5 bullets)
+## Room use at a glance   (a small Markdown table: minutes observed, room occupied %, avg people, peak, sitting %,
+   talking %, people who sat 1 min+)
+## What the room was used for   (meetings / group talk, lunch or snacks at the table, phone calls, laptop work,
+   empty time - with the evidence from the numbers)
+## At the table   (sitting minutes, food / cups / bottles / phones seen and how often, meals seen)
+## Rhythm   (the 10-minute timeline: when it filled, peaks, when it emptied)
+## Organisational-behaviour reading   (shared space use, informal vs formal meetings, recovery)
+## Suggestions   (2-3 bullets about the space or booking/scheduling, never about people)
+## Data quality and limits
+Keep the whole report under 500 words."""
+
+
 def ask_ai(stats, t0, t1, kind, day_stats):
     window = f"{dt.datetime.fromtimestamp(t0, IST):%d %b %Y %H:%M} to {dt.datetime.fromtimestamp(t1, IST):%H:%M} IST"
     user = (f"Report period: {window} ({kind}).\n"
@@ -546,8 +569,9 @@ def ask_ai(stats, t0, t1, kind, day_stats):
                f"normal):\n{office_map()}\n" if office_map() else "") + "\n"
             + f"Numbers per room for this period:\n{json.dumps(stats, indent=1)}\n\n"
             + (f"For context, the day so far (same format, without timeline):\n{json.dumps(day_stats, indent=1)}\n" if day_stats else ""))
-    body = {"model": MODEL, "temperature": 0.3, "max_tokens": 2600 if kind == "lunch" else 1600, "usage": {"include": True},
-            "messages": [{"role": "system", "content": LUNCH_SYSTEM if kind == "lunch" else SYSTEM},
+    body = {"model": MODEL, "temperature": 0.3, "max_tokens": 2600 if kind in ("lunch", "conference") else 1600,
+            "usage": {"include": True},
+            "messages": [{"role": "system", "content": {"lunch": LUNCH_SYSTEM, "conference": CONFERENCE_SYSTEM}.get(kind, SYSTEM)},
                          {"role": "user", "content": user}]}
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + ENV["OPENROUTER_API_KEY"],
@@ -675,10 +699,13 @@ def translate_report(rid):
 LOCK = threading.Lock()
 
 
-def make_report(t0, t1, kind, trigger):
+def make_report(t0, t1, kind, trigger, cams=None):
+    """cams: only these cameras' samples (e.g. ["ch07"] for a Conference-room report)."""
     with LOCK:
         samples = load_samples(t0, t1)
-        rid = (dt.datetime.fromtimestamp(t1, IST).strftime("%Y%m%d-%H%M%S") + ("-lunch" if kind == "lunch" else "")
+        if cams:
+            samples = [x for x in samples if x["cam"] in cams]
+        rid = (dt.datetime.fromtimestamp(t1, IST).strftime("%Y%m%d-%H%M%S") + (f"-{kind}" if kind in ("lunch", "conference") else "")
                + ("-m" if trigger == "manual" else ""))
         meta = {"id": rid, "created_at": dt.datetime.now(IST).isoformat(timespec="seconds"), "trigger": trigger,
                 "kind": kind, "from": dt.datetime.fromtimestamp(t0, IST).isoformat(timespec="minutes"),
@@ -693,7 +720,7 @@ def make_report(t0, t1, kind, trigger):
             stats = aggregate(samples, t0, t1)
             day0 = dt.datetime.fromtimestamp(t1, IST).replace(hour=0, minute=0, second=0).timestamp()
             day_stats = None
-            if kind not in ("today", "lunch") and t0 - day0 > PERIOD:
+            if kind not in ("today", "lunch", "conference") and t0 - day0 > PERIOD:
                 day_stats = {k: {x: y for x, y in v.items() if x != "timeline_10min"}
                              for k, v in aggregate(load_samples(day0, t1), day0, t1).items()}
             try:
@@ -790,6 +817,15 @@ def requests_loop():
                     t0 = d.replace(hour=13, minute=0, second=0, microsecond=0).timestamp()
                     make_report(t0, min(now, t0 + 3600), "lunch", "manual")
                     continue
+                if req.get("window") == "conference":          # Conference room only, since its AI came on today
+                    d = dt.datetime.now(IST)
+                    st = json.loads(SCHED_STATE.read_text()) if SCHED_STATE.exists() else {}
+                    started = [dt.datetime.fromisoformat(v["started"]).timestamp() for k, v in st.items()
+                               if k.startswith(f"{d:%Y-%m-%d}:") and "ch07" in (v.get("cams") or ["ch07"])
+                               and v.get("started") and "conference" in k]
+                    t0 = min(started) if started else now - PERIOD
+                    make_report(t0, now, "conference", "manual", cams=["ch07"])
+                    continue
                 if req.get("window") == "today":
                     t0 = dt.datetime.now(IST).replace(hour=0, minute=0, second=0).timestamp()
                     make_report(t0, now, "today", "manual")
@@ -852,7 +888,7 @@ def schedule_loop():
                     if rp:                     # report first, while the session's cameras are still running
                         try:
                             make_report(at(now, rp["from"]).timestamp(), at(now, rp["to"]).timestamp(),
-                                        rp.get("kind", s["name"]), "schedule")
+                                        rp.get("kind", s["name"]), "schedule", cams=rp.get("cams"))
                         except Exception as e:
                             log.warning("session %s report failed: %s", s["name"], e)
                     ai_select(st.get("before") or [])
