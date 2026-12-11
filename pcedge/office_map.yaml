@@ -1,4 +1,4 @@
-# Office map: which camera looks at what. Read by ai_reports.py and given to the AI with every report and
+# Office map: which camera looks at what. Read by the edge app reports and given to the AI with every report and
 # every "Ask the AI" question, so it understands the rooms. Edit freely (plain text); the reporter re-reads it
 # each time. Written from camera snapshots on 07 Dec 2026; correct anything that is wrong.
 

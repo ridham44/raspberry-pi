@@ -10,4 +10,3 @@ tools/*.pt
 reports/
 kaggle_eval/data/
 kaggle_eval/output/
-keep_alive.state.json

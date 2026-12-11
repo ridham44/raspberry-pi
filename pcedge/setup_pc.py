@@ -3,7 +3,7 @@ website (people-counter-swart.vercel.app) works unchanged.
 
     1. put the keys in the project .env (see README.md for the names)
     2. python pcedge/setup_pc.py
-    3. powershell -ExecutionPolicy Bypass -File pcedge/start.ps1
+    3. run          (root run.cmd: builds and starts the Node edge app)
 
 Creates (all gitignored): pcedge/nvr.yaml, pcedge/slots/chNN/ (cabin.yaml, cloud.yaml, camera.secret, models link).
 Differences from the Pi: OpenVINO models (2x faster on Intel CPUs), the memory-heavy extras (face, gesture,

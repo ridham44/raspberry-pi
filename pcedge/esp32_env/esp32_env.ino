@@ -1,4 +1,4 @@
-// Room temperature + humidity for the office dashboard (pcedge/sensors.yaml, read by ai_reports.py).
+// Room temperature + humidity for the office dashboard (pcedge/sensors.yaml, read by the edge app reports).
 // Board: DFRobot FireBeetle 2 ESP32-P4 (Wi-Fi through its ESP32-C6), Arduino "esp32" core 3.1+.
 // Sensor: DHT11 module  VCC -> 3V3,  DATA -> IO 4,  GND -> GND.
 // Library: "DHT sensor library" by Adafruit.

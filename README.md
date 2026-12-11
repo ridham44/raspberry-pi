@@ -6,8 +6,8 @@ Office camera analytics: people, tables, lunch and room-use reports, and a dashb
 |---|---|---|
 | `web/` | Dashboard website (**Next.js**) | company server |
 | `api/` | Website backend (**NestJS**): login, live data, reports, camera commands | company server |
-| `edge/` | Office PC app (**NestJS**): NVR gateway, AI reports, tunnel and Wi-Fi keepers (Python version still live until the switch) | office PC |
-| `cabin/`, `pcedge/` | Camera AI (Python, moving to Node next), settings and the current Python gateway/reports | office PC |
+| `edge/` | Office PC app (**NestJS**): NVR gateway, AI reports, tunnel and Wi-Fi keepers. Start with `run` | office PC |
+| `cabin/`, `pcedge/` | Camera AI (Python, moving to Node next) and the office PC settings | office PC |
 | `obstudy/`, `finetune/`, `camera-app/` | Behaviour study, model training, old Raspberry Pi app | office PC / Pi |
 
 ```

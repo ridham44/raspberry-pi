@@ -1,5 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "../dist/test", "sourceMap": false },
-  "include": ["parity_reports.ts"]
-}

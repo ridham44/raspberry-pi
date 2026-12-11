@@ -16,12 +16,16 @@ The website (people-counter-swart.vercel.app) needs no changes.
    Device keys can be read in the Supabase SQL editor with `select id, device_key from devices;`.
 
 ## Run
-    cabin\.venv\Scripts\python.exe pcedge\setup_pc.py
-    powershell -ExecutionPolicy Bypass -File pcedge\start.ps1
+    cabin\.venv\Scripts\python.exe pcedge\setup_pc.py      (once: writes nvr.yaml and the camera slots)
+    .\run                                                  (PowerShell; in cmd just: run)
 
-- `start.ps1` downloads cloudflared on the first run.
-- It starts a tunnel and the gateway. After that, the AI switches on the website's Cameras page start and stop camera AI on this PC.
-- Press Ctrl+C to stop everything.
+- `run` builds the Node edge app (`edge/`) on the first run, then starts it in the background.
+  - The edge app is the gateway, the AI reports, the tunnel and the Wi-Fi keeper.
+  - It downloads cloudflared on the first run.
+- After that, the AI switches on the website's Cameras page start and stop camera AI on this PC.
+  - The per-camera AI (`cabin/cabin_monitor.py` + `cabin_sync.py`) is still Python, until it is moved to Node.
+- `run status` shows what runs. `run stop` stops everything. `run report` makes one AI report of the last hour.
+- Nothing starts by itself: start it with `run` when needed.
 
 ## Limits on this laptop
 - Memory: one AI camera needs about 500 to 650 MB, and this laptop usually has under 1 GB free.

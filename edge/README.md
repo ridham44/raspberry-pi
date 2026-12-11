@@ -1,7 +1,7 @@
 # edge: office PC app (NestJS)
 
-Node/NestJS version of what the office PC runs in Python today (`cabin/nvr_gateway.py`, `pcedge/ai_reports.py`,
-`pcedge/tunnel_keeper.py`, `pcedge/wifi_keeper.py`). It runs as one Node process:
+What the office PC runs, as one Node process. It replaced the Python `nvr_gateway.py`, `ai_reports.py`,
+`tunnel_keeper.py` and `wifi_keeper.py` on 11 Dec 2026; the last Python version is in git commit a4fcabe.
 
 | Part | What it does |
 |---|---|
@@ -16,12 +16,13 @@ It uses the same settings as the Python version: `pcedge/nvr.yaml` and the root 
 cd edge
 npm install                 # from PowerShell or cmd (Git Bash breaks sharp's install script)
 npm run build
-node dist/cli/cli.js        # start in the background;  ... stop  /  ... status
+node dist/cli/cli.js        # start in the background;  ... stop  /  ... status  /  ... report
+                            # (the root run.cmd does all of this:  .\run)
 ```
 
-Don't run it at the same time as the Python stack, because both use port 8003. `start` refuses if the port is taken.
+`start` refuses to start a second copy or to start while port 8003 is taken.
 
-## Test mode (next to the live Python stack)
+## Test mode (next to the running app)
 
 ```
 EDGE_READONLY=1 EDGE_PARTS=gateway EDGE_PORT=8103 node dist/main.js

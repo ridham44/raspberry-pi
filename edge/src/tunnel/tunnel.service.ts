@@ -1,4 +1,4 @@
-// Keeps the website's live-video link working (port of pcedge/tunnel_keeper.py): runs a cloudflared quick tunnel to
+// Keeps the website's live-video link working (was pcedge/tunnel_keeper.py): runs a cloudflared quick tunnel to
 // the gateway, writes its https address to pcedge/tunnel-url.txt (the gateway heartbeat sends it to the website),
 // and starts a fresh tunnel when the public address stops answering.
 // Why: after an internet drop Cloudflare can delete a quick tunnel ("Tunnel not found") while cloudflared keeps
@@ -29,6 +29,17 @@ export class TunnelService implements OnApplicationShutdown {
 
   start(port: number) {
     void this.loop(port);
+  }
+
+  /** First run on a new PC: fetch cloudflared (what start.ps1 used to do). */
+  private async ensureCloudflared() {
+    if (fs.existsSync(CF)) return;
+    log.info("downloading cloudflared...");
+    const r = await fetch("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe");
+    if (!r.ok) throw new Error(`cloudflared download: HTTP ${r.status}`);
+    fs.mkdirSync(path.dirname(CF), { recursive: true });
+    fs.writeFileSync(CF + ".part", Buffer.from(await r.arrayBuffer()));
+    fs.renameSync(CF + ".part", CF);
   }
 
   /** Start cloudflared and wait (up to 2 minutes) for its trycloudflare address. */
@@ -99,6 +110,7 @@ export class TunnelService implements OnApplicationShutdown {
     while (!this.stopping) {
       try {
         if (!this.p || this.p.exitCode !== null) {
+          await this.ensureCloudflared();
           url = await this.startTunnel(port);
           fails = 0;
           if (!url) { await sleep(30_000); continue; }

@@ -1,4 +1,4 @@
-# Timed AI sessions (pcedge/ai_reports.py). In the window the AI runs on `cams` instead of the usual cameras;
+# Timed AI sessions (edge app, edge/src/reports). In the window the AI runs on `cams` instead of the usual cameras;
 # afterwards the cameras that were on before are switched back. The PC runs at most 2 AI cameras.
 # After the window a report of `report` (from-to) is written; it shows on the website's Lunch page.
 sessions:

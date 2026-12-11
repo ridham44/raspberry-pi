@@ -1,7 +1,8 @@
-// run / run stop / run status for the Node edge app (replaces pcedge/run.py once the switch to Node is made).
+// run / run stop / run status for the Node edge app (root run.cmd calls this).
 //   node edge/dist/cli/cli.js            start everything in the background (gateway + AI cameras, reports, tunnel, Wi-Fi)
 //   node edge/dist/cli/cli.js stop       stop everything (the edge process and all it started)
 //   node edge/dist/cli/cli.js status     what runs, which cameras send pictures, which have AI
+//   node edge/dist/cli/cli.js report     one AI report of the last hour now (was ai_reports.py --now)
 // Nothing starts by itself (user, 10 Dec: "nothing start until i say"). Starting twice is refused.
 import { execFile, spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -97,7 +98,12 @@ async function stop() {
   fs.rmSync(PID_FILE, { force: true });
 }
 
+async function report() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  await require("../reports/reports.service").ReportsService.runNow();
+}
+
 const cmd = (process.argv[2] || "start").toLowerCase();
-const fn = ({ start, stop, status } as Record<string, () => Promise<void>>)[cmd];
-if (fn) void fn();
-else console.log("usage: run | run stop | run status");
+const fn = ({ start, stop, status, report } as Record<string, () => Promise<void>>)[cmd];
+if (fn) void fn().catch((e) => { console.error(String(e?.message ?? e)); process.exitCode = 1; });
+else console.log("usage: run | run stop | run status | run report");

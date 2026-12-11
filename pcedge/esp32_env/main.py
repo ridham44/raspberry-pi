@@ -1,7 +1,7 @@
 # Room temperature + humidity for the office dashboard (MicroPython on the FireBeetle 2 ESP32-P4).
 # DHT11: VCC -> 3V3, DATA -> IO 4, GND -> GND.  Wi-Fi name/password come from wifi.json on the board
 # ({"ssid": "...", "password": "..."}; copied there by pcedge/esp32_env/flash.py, never stored in git).
-# Serves {"ok":true,"temp_c":25.0,"humidity":48,...} at http://office-env.local/env (read by pcedge/ai_reports.py).
+# Serves {"ok":true,"temp_c":25.0,"humidity":48,...} at http://office-env.local/env (read by the edge app reports).
 import json
 import time
 
