@@ -25,7 +25,9 @@ R = PC.parent
 PY = R / "cabin" / ".venv" / "Scripts" / "python.exe"
 STATE = PC / "keep_alive.state.json"
 NO_WINDOW = 0x08000000
-DETACHED = 0x00000008 | 0x00000200              # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+# CREATE_NEW_PROCESS_GROUP only. Not DETACHED_PROCESS: PowerShell started without a console exits 0 without running
+# its script (tested 11 Dec - this is why "run" started nothing). NO_WINDOW gives a hidden console instead.
+DETACHED = 0x00000200
 BREAKAWAY = 0x01000000                          # leave Task Scheduler's job so the stack outlives this run
 
 h = RotatingFileHandler(PC / "keep_alive.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")

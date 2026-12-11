@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.json", "include": ["src/main.ts", "src/common/**/*.ts", "src/gateway/**/*.ts", "src/tunnel/**/*.ts", "src/wifi/**/*.ts", "src/reports/load.ts", "src/cli/**/*.ts"] }
