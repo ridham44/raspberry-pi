@@ -46,7 +46,7 @@ during the build, so without this flag the pages load but show no data.
 
 ## 4. Updating to a new version
 
-When the project owner pushes changes to the `master` branch:
+When the project owner pushes changes to the `main` branch:
 
 ```bash
 cd netraiq
