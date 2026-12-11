@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE, createSession, safeEqual } from "@/lib/auth";
+import { SESSION_COOKIE, cookieSecure, createSession, safeEqual } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,6 @@ export async function POST(req: Request) {
   }
   const s = await createSession(user, S);
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, s.value, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: s.maxAge });
+  res.cookies.set(SESSION_COOKIE, s.value, { httpOnly: true, secure: cookieSecure(req), sameSite: "lax", path: "/", maxAge: s.maxAge });
   return res;
 }

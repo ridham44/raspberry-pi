@@ -5,6 +5,16 @@
 export const SESSION_COOKIE = "niq_session";
 export const SESSION_DAYS = 7;
 
+/** HTTPS-only cookie when the site is reached over HTTPS (directly or behind a proxy that sets x-forwarded-proto).
+ *  On a plain-HTTP office address (http://server:3000) a secure cookie would be dropped and login would fail.
+ *  COOKIE_SECURE=true / false overrides the detection. */
+export function cookieSecure(req: Request): boolean {
+  const force = process.env.COOKIE_SECURE?.toLowerCase();
+  if (force === "true" || force === "false") return force === "true";
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() || new URL(req.url).protocol.replace(":", "");
+  return proto === "https";
+}
+
 const enc = new TextEncoder();
 
 async function hmac(secret: string, msg: string): Promise<string> {

@@ -7,10 +7,12 @@ export async function middleware(req: NextRequest) {
   if (user) return NextResponse.next();
   const { pathname, search } = req.nextUrl;
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "login required" }, { status: 401 });
-  const url = req.nextUrl.clone();
-  url.pathname = "/login";
-  url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
-  return NextResponse.redirect(url);
+  // Build the address from the request's own Host (or the proxy's X-Forwarded-Host): on a self-hosted server
+  // req.nextUrl says "localhost", which would send remote browsers to a dead page.
+  const host = req.headers.get("x-forwarded-host")?.split(",")[0].trim() || req.headers.get("host") || req.nextUrl.host;
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() || req.nextUrl.protocol.replace(":", "");
+  const next = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
+  return NextResponse.redirect(new URL(`/login${next}`, `${proto}://${host}`));
 }
 
 export const config = {
