@@ -1,0 +1,24 @@
+import { Controller, Get, Module } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
+import { AuthController } from "./auth/auth.controller";
+import { AuthGuard, Public } from "./auth/auth.guard";
+import { CommandsController } from "./commands/commands.controller";
+import { SupabaseService } from "./common/supabase.service";
+import { LiveController } from "./live/live.controller";
+import { ReportsController } from "./reports/reports.controller";
+
+@Controller()
+class HealthController {
+  // GET /api/health -> for Docker / the reverse proxy (no login needed, no data)
+  @Public()
+  @Get("health")
+  health() {
+    return { ok: true };
+  }
+}
+
+@Module({
+  controllers: [HealthController, AuthController, LiveController, CommandsController, ReportsController],
+  providers: [SupabaseService, { provide: APP_GUARD, useClass: AuthGuard }],
+})
+export class AppModule {}

@@ -1,0 +1,26 @@
+{
+  "name": "netraiq-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NetraIQ website backend (NestJS): login, live data, reports, camera commands",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "start:env": "node --env-file=../.env.production dist/main.js",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.6",
+    "@nestjs/core": "^11.1.6",
+    "@nestjs/platform-express": "^11.1.6",
+    "@supabase/supabase-js": "^2.119.2",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22",
+    "typescript": "^5.9.2"
+  },
+  "engines": { "node": ">=20" }
+}

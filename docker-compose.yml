@@ -1,0 +1,25 @@
+# NetraIQ on the company server: the website (Next.js) + its API (NestJS).
+#   docker compose --env-file .env.production up -d --build
+# .env.production (copy .env.example and fill it in) holds every setting; it is never committed.
+services:
+  api:
+    build: ./api
+    env_file: .env.production          # Supabase keys, login, admin PIN (read at start)
+    restart: unless-stopped
+    # no published port: only the website talks to it, over the internal Docker network
+
+  web:
+    build:
+      context: ./web
+      args:                             # baked into the website at build time
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_DEVICE_ID: ${NEXT_PUBLIC_DEVICE_ID}
+        API_URL: http://api:4000
+    env_file: .env.production          # AUTH_SECRET for the page guard
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    restart: unless-stopped

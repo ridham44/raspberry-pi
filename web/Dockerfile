@@ -1,5 +1,4 @@
-# NetraIQ website (Next.js) for the company server.
-# Build + run:  docker compose up -d --build     (settings come from .env.production, see .env.example)
+# NetraIQ website (Next.js frontend). Built and started by ../docker-compose.yml together with the API.
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -13,9 +12,12 @@ COPY . .
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 ARG NEXT_PUBLIC_DEVICE_ID
+# where /api/... is forwarded to (the NestJS API container)
+ARG API_URL=http://api:4000
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
     NEXT_PUBLIC_DEVICE_ID=$NEXT_PUBLIC_DEVICE_ID \
+    API_URL=$API_URL \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

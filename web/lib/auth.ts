@@ -1,19 +1,11 @@
 // Dashboard login session: a signed cookie "<user>|<expiry ms>.<hmac>".
 // Uses Web Crypto so the same code runs in middleware (edge) and in API routes (node).
-// Secrets come from env vars only: DASHBOARD_USER, DASHBOARD_PASSWORD, AUTH_SECRET.
+// Here only the page guard (middleware) checks the session; login / logout live in the NestJS API (api/src/auth),
+// which signs the cookie with the same AUTH_SECRET.
 
 export const SESSION_COOKIE = "niq_session";
 export const SESSION_DAYS = 7;
 
-/** HTTPS-only cookie when the site is reached over HTTPS (directly or behind a proxy that sets x-forwarded-proto).
- *  On a plain-HTTP office address (http://server:3000) a secure cookie would be dropped and login would fail.
- *  COOKIE_SECURE=true / false overrides the detection. */
-export function cookieSecure(req: Request): boolean {
-  const force = process.env.COOKIE_SECURE?.toLowerCase();
-  if (force === "true" || force === "false") return force === "true";
-  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() || new URL(req.url).protocol.replace(":", "");
-  return proto === "https";
-}
 
 const enc = new TextEncoder();
 
@@ -31,11 +23,6 @@ export async function safeEqual(a: string, b: string, secret: string): Promise<b
   return d === 0;
 }
 
-export async function createSession(user: string, secret: string): Promise<{ value: string; maxAge: number }> {
-  const exp = Date.now() + SESSION_DAYS * 86400e3;
-  const payload = `${user}|${exp}`;
-  return { value: `${payload}.${await hmac(secret, payload)}`, maxAge: SESSION_DAYS * 86400 };
-}
 
 /** Returns the user name when the cookie is valid and not expired, else null. */
 export async function verifySession(value: string | undefined, secret: string | undefined): Promise<string | null> {
