@@ -1,4 +1,5 @@
-// Dashboard login session: a signed cookie "<user>|<expiry ms>.<hmac>".
+// Dashboard login session: a signed cookie "<user>|<expiry ms>|<role>|<company>|...<hmac>" (made by the API, api/src/auth/session.ts).
+// Pages only need to know the login is valid, so this reads just "<user>|<expiry>" and checks the signature.
 // Uses Web Crypto so the same code runs in middleware (edge) and in API routes (node).
 // Here only the page guard (middleware) checks the session; login / logout live in the NestJS API (api/src/auth),
 // which signs the cookie with the same AUTH_SECRET.

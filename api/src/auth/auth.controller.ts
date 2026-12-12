@@ -1,9 +1,9 @@
-import { Body, Controller, HttpCode, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { env } from "../common/config";
-import { fail } from "../common/supabase.service";
-import { Public } from "./auth.guard";
-import { SESSION_COOKIE, createSession, safeEqual } from "./session";
+import { SupabaseService, fail } from "../common/supabase.service";
+import { AnyCompany, Me, Public } from "./auth.guard";
+import { type Role, type Session, SESSION_COOKIE, createSession, safeEqual } from "./session";
 
 /** HTTPS-only cookie when the site is reached over HTTPS (directly or behind a proxy that sets x-forwarded-proto).
  *  On a plain-HTTP office address a secure cookie would be dropped and login would fail. COOKIE_SECURE overrides. */
@@ -14,23 +14,66 @@ function cookieSecure(req: Request): boolean {
   return proto === "https";
 }
 
+type LoginRow = { user_id: string; username: string; role: Role; company_id: string | null; company_slug: string | null; company_name: string | null };
+
 @Controller()
 export class AuthController {
-  // POST /api/login {"username", "password"} -> sets the session cookie
+  constructor(private readonly sb: SupabaseService) {}
+
+  // POST /api/login {"username", "password"} -> sets the session cookie.
+  // The built-in super-admin (DASHBOARD_USER / DASHBOARD_PASSWORD) first, then the company logins in the database.
   @Public()
   @Post("login")
   @HttpCode(200)
   async login(@Body() body: { username?: unknown; password?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const { user: U, password: P, authSecret: S } = env;
-    if (!U || !P || !S) fail("Login is not configured on the server.", 500);
+    if (!S) fail("Login is not configured on the server.", 500);
     const user = String(body?.username ?? "").trim(), pass = String(body?.password ?? "");
-    const ok = (await safeEqual(user, U, S)) && (await safeEqual(pass, P, S));
-    if (!ok) {
+    let session: Session | null = null;
+    if (U && P && (await safeEqual(user, U, S)) && (await safeEqual(pass, P, S)))
+      session = { user: U, role: "superadmin", companyId: null, companySlug: null, userId: null };
+    else if (user && pass && user.length <= 40 && pass.length <= 200) {
+      const { data, error } = await this.sb.admin.rpc("check_login", { p_username: user, p_password: pass });
+      if (error) fail("Login is not available right now. Please try again in a minute.", 503);
+      const row = (data as LoginRow[] | null)?.[0];
+      if (row) session = { user: row.username, role: row.role, companyId: row.company_id, companySlug: row.company_slug, userId: row.user_id };
+    }
+    if (!session) {
       await new Promise((r) => setTimeout(r, 600));                   // slow down password guessing
       fail("Wrong username or password.", 401);
     }
-    const s = await createSession(user, S);
-    res.cookie(SESSION_COOKIE, s.value, { httpOnly: true, secure: cookieSecure(req), sameSite: "lax", path: "/", maxAge: s.maxAge * 1000 });
+    const c = await createSession(session, S!);
+    res.cookie(SESSION_COOKIE, c.value, { httpOnly: true, secure: cookieSecure(req), sameSite: "lax", path: "/", maxAge: c.maxAge * 1000 });
+    return { ok: true, role: session.role };
+  }
+
+  // GET /api/me -> who is logged in: {username, role, builtin, company: {id, slug, name} | null}
+  @AnyCompany()
+  @Get("me")
+  async me(@Me() s: Session) {
+    let company: { id: string; slug: string; name: string } | null = null;
+    if (s.companyId) {
+      const { data } = await this.sb.admin.from("companies").select("id, slug, name").eq("id", s.companyId).maybeSingle();
+      company = data ?? null;
+    }
+    return { username: s.user, role: s.role, builtin: !s.userId, company, connected: s.role === "superadmin" || s.companySlug === "work24" };
+  }
+
+  // POST /api/me/password {"current", "next"} -> changes the logged-in user's own password
+  @AnyCompany()
+  @Post("me/password")
+  @HttpCode(200)
+  async password(@Me() s: Session, @Body() b: { current?: unknown; next?: unknown }) {
+    if (!s.userId) fail("The built-in admin password is set on the server (DASHBOARD_PASSWORD), not here.", 400);
+    const current = String(b?.current ?? ""), next = String(b?.next ?? "");
+    if (next.length < 8 || next.length > 200) fail("The new password must be at least 8 characters.", 400);
+    const { data } = await this.sb.admin.rpc("check_login", { p_username: s.user, p_password: current });
+    if (!(data as LoginRow[] | null)?.length) {
+      await new Promise((r) => setTimeout(r, 600));
+      fail("Your current password is not correct.", 400);
+    }
+    const { error } = await this.sb.admin.rpc("set_password", { p_user: s.userId, p_password: next });
+    if (error) fail("The password could not be changed. Please try again.", 500);
     return { ok: true };
   }
 

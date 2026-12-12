@@ -80,6 +80,24 @@ const en = {
   sNone: "Nobody enrolled yet", sNoneSub: "Enroll your staff so the system can tell them apart from visitors and strangers.",
   sAdded: "Enrolled", sPhotosN: "photos", sPrivacy: "Photos are stored privately in your account and used only for recognition at your site. Remove a person at any time.",
   sTooMany: "Choose at most 5 photos", sNeedPhoto: "Add at least one photo", sNeedName: "Enter a name", sNeedConsent: "Consent is required",
+  // account + companies
+  account: "Account", accountHint: "Your login and password", companies: "Companies", companiesHint: "Customer companies and their logins",
+  aEyebrow: "Your login", aDesc: "Who you are signed in as, and your password.", aUser: "Username", aRole: "Role", aCompany: "Company",
+  roleSuperadmin: "Super-admin", roleOwner: "Owner", roleAdmin: "Admin", roleViewer: "Viewer",
+  aChange: "Change password", aCurrent: "Current password", aNew: "New password", aConfirm: "Repeat new password",
+  aMismatch: "The two new passwords do not match", aShort: "At least 8 characters", aChanged: "Password changed",
+  aBuiltin: "This is the built-in admin login. Its password is set on the server (DASHBOARD_PASSWORD), not here.",
+  notConnected: "Your cameras are not connected yet", notConnectedSub: "Once the NetraIQ software is installed on your office PC and signed in, your cameras, reports and notifications appear here.",
+  cEyebrow: "Super-admin", cDesc: "Create a company for each customer, with its owner login. Each company only ever sees its own data.",
+  cNew: "New company", cName: "Company name", cSlug: "Short name", cSlugHint: "small letters, numbers, dashes; used inside the system",
+  cOwner: "Owner username", cPassword: "Password", cGenerate: "Generate", cCreate: "Create company", cCreated: "Company created",
+  cHandOver: "Give these to the customer's owner (they can change the password after signing in):",
+  cStatus: "Status", cActive: "Active", cSuspended: "Suspended", cSuspend: "Suspend", cActivate: "Activate",
+  cSuspendQ: "Suspend {name}? Its logins stop working within a minute; its data is kept.",
+  cUsers: "Logins", cCameras: "Cameras", cPcs: "PCs", cLastData: "Last data", cCreatedAt: "Created", cNever: "never",
+  cNone: "No companies yet", cNoAccess: "Only the super-admin can manage companies.",
+  uTitle: "Logins of {name}", uAdd: "Add login", uReset: "Reset password", uResetQ: "New password for {user} (8+ characters):",
+  uResetDone: "Password reset", uDisable: "Turn off", uEnable: "Turn on", uOff: "Off", uLastLogin: "Last sign-in", uSaved: "Saved",
 };
 
 export type UiKey = keyof typeof en;
@@ -156,6 +174,24 @@ const gu: Record<UiKey, string> = {
   sNone: "હજી કોઈની નોંધણી નથી", sNoneSub: "તમારા સ્ટાફની નોંધણી કરો જેથી સિસ્ટમ તેમને મુલાકાતીઓ અને અજાણ્યાઓથી અલગ ઓળખી શકે.",
   sAdded: "નોંધાયા", sPhotosN: "ફોટા", sPrivacy: "ફોટા તમારા ખાતામાં ખાનગી રીતે સંગ્રહાય છે અને ફક્ત તમારી સાઇટ પર ઓળખ માટે વપરાય છે. કોઈપણ સમયે વ્યક્તિને દૂર કરી શકો છો.",
   sTooMany: "વધુમાં વધુ 5 ફોટા પસંદ કરો", sNeedPhoto: "ઓછામાં ઓછો એક ફોટો ઉમેરો", sNeedName: "નામ લખો", sNeedConsent: "સંમતિ જરૂરી છે",
+  // account + companies
+  account: "ખાતું", accountHint: "તમારું લોગિન અને પાસવર્ડ", companies: "કંપનીઓ", companiesHint: "ગ્રાહક કંપનીઓ અને તેમના લોગિન",
+  aEyebrow: "તમારું લોગિન", aDesc: "તમે કોના તરીકે સાઇન ઇન છો, અને તમારો પાસવર્ડ.", aUser: "વપરાશકર્તા નામ", aRole: "ભૂમિકા", aCompany: "કંપની",
+  roleSuperadmin: "સુપર-એડમિન", roleOwner: "માલિક", roleAdmin: "એડમિન", roleViewer: "દર્શક",
+  aChange: "પાસવર્ડ બદલો", aCurrent: "હાલનો પાસવર્ડ", aNew: "નવો પાસવર્ડ", aConfirm: "નવો પાસવર્ડ ફરી લખો",
+  aMismatch: "બંને નવા પાસવર્ડ મેળ ખાતા નથી", aShort: "ઓછામાં ઓછા 8 અક્ષર", aChanged: "પાસવર્ડ બદલાયો",
+  aBuiltin: "આ બિલ્ટ-ઇન એડમિન લોગિન છે. તેનો પાસવર્ડ સર્વર પર (DASHBOARD_PASSWORD) સેટ થાય છે, અહીં નહીં.",
+  notConnected: "તમારા કેમેરા હજી જોડાયા નથી", notConnectedSub: "તમારા ઓફિસ PC પર NetraIQ સોફ્ટવેર ઇન્સ્ટોલ થઈને સાઇન ઇન થાય પછી તમારા કેમેરા, રિપોર્ટ અને સૂચનાઓ અહીં દેખાશે.",
+  cEyebrow: "સુપર-એડમિન", cDesc: "દરેક ગ્રાહક માટે તેના માલિકના લોગિન સાથે કંપની બનાવો. દરેક કંપની ફક્ત પોતાનો જ ડેટા જુએ છે.",
+  cNew: "નવી કંપની", cName: "કંપનીનું નામ", cSlug: "ટૂંકું નામ", cSlugHint: "નાના અક્ષર, અંક, ડેશ; સિસ્ટમની અંદર વપરાય છે",
+  cOwner: "માલિકનું વપરાશકર્તા નામ", cPassword: "પાસવર્ડ", cGenerate: "બનાવો", cCreate: "કંપની બનાવો", cCreated: "કંપની બની",
+  cHandOver: "આ વિગતો ગ્રાહકના માલિકને આપો (સાઇન ઇન પછી તેઓ પાસવર્ડ બદલી શકે છે):",
+  cStatus: "સ્થિતિ", cActive: "ચાલુ", cSuspended: "સ્થગિત", cSuspend: "સ્થગિત કરો", cActivate: "ચાલુ કરો",
+  cSuspendQ: "{name} સ્થગિત કરવી છે? તેના લોગિન એક મિનિટમાં બંધ થશે; ડેટા સચવાશે.",
+  cUsers: "લોગિન", cCameras: "કેમેરા", cPcs: "PC", cLastData: "છેલ્લો ડેટા", cCreatedAt: "બનાવ્યું", cNever: "ક્યારેય નહીં",
+  cNone: "હજી કોઈ કંપની નથી", cNoAccess: "ફક્ત સુપર-એડમિન જ કંપનીઓ સંભાળી શકે છે.",
+  uTitle: "{name} ના લોગિન", uAdd: "લોગિન ઉમેરો", uReset: "પાસવર્ડ રીસેટ", uResetQ: "{user} માટે નવો પાસવર્ડ (8+ અક્ષર):",
+  uResetDone: "પાસવર્ડ રીસેટ થયો", uDisable: "બંધ કરો", uEnable: "ચાલુ કરો", uOff: "બંધ", uLastLogin: "છેલ્લું સાઇન ઇન", uSaved: "સાચવ્યું",
 };
 
 export const UI: Record<"en" | "gu", Record<UiKey, string>> = { en, gu };

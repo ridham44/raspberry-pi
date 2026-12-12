@@ -6,22 +6,26 @@ import { supabase, GATEWAY_DEVICE } from "@/lib/supabase";
 import { ago } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { useNotifications } from "@/lib/notifications";
+import { ROLE_KEY, useMe } from "@/lib/me";
 import type { UiKey } from "@/lib/i18n";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import { StatusDot } from "@/components/ui/Badge";
 
-type NavLink = { href: string; label: UiKey; hint: UiKey; icon: IconName };
+// data: shows camera data (hidden until the company's cameras are connected); superadmin: only for the super-admin
+type NavLink = { href: string; label: UiKey; hint: UiKey; icon: IconName; data?: boolean; superadmin?: boolean };
 const groups: { title: UiKey; links: NavLink[] }[] = [
   { title: "navMonitor", links: [
-    { href: "/", label: "dashboard", hint: "dashboardHint", icon: "spark" },
-    { href: "/live", label: "liveAnalysis", hint: "liveAnalysisHint", icon: "activity" },
-    { href: "/cameras", label: "cameras", hint: "camerasHint", icon: "grid" },
-    { href: "/notifications", label: "notifications", hint: "notificationsHint", icon: "bell" },
-    { href: "/table", label: "lunch", hint: "lunchHint", icon: "utensils" },
-    { href: "/visits", label: "visits", hint: "visitsHint", icon: "door" },
+    { href: "/", label: "dashboard", hint: "dashboardHint", icon: "spark", data: true },
+    { href: "/live", label: "liveAnalysis", hint: "liveAnalysisHint", icon: "activity", data: true },
+    { href: "/cameras", label: "cameras", hint: "camerasHint", icon: "grid", data: true },
+    { href: "/notifications", label: "notifications", hint: "notificationsHint", icon: "bell", data: true },
+    { href: "/table", label: "lunch", hint: "lunchHint", icon: "utensils", data: true },
+    { href: "/visits", label: "visits", hint: "visitsHint", icon: "door", data: true },
   ] },
   { title: "navManage", links: [
-    { href: "/staff", label: "staff", hint: "staffHint", icon: "userCheck" },
+    { href: "/staff", label: "staff", hint: "staffHint", icon: "userCheck", data: true },
+    { href: "/companies", label: "companies", hint: "companiesHint", icon: "layers", superadmin: true },
+    { href: "/account", label: "account", hint: "accountHint", icon: "user" },
   ] },
 ];
 const allLinks = groups.flatMap((g) => g.links);
@@ -115,13 +119,15 @@ function Brand() {
 function Links({ path, onPick }: { path: string; onPick?: () => void }) {
   const { t } = usePrefs();
   const { unread } = useNotifications();
+  const me = useMe();
+  const show = (l: NavLink) => (!l.superadmin || me?.role === "superadmin") && (!l.data || !me || me.connected);
   return (
     <nav className="space-y-5" aria-label="Main">
-      {groups.map((g) => (
+      {groups.filter((g) => g.links.some(show)).map((g) => (
         <div key={g.title}>
           <p className="px-3 pb-2 text-[11px] font-medium tracking-wider text-faint uppercase">{t(g.title)}</p>
           <div className="space-y-0.5">
-            {g.links.map((l) => {
+            {g.links.filter(show).map((l) => {
               const on = path === l.href;
               return (
                 <Link key={l.href} href={l.href} onClick={onPick} aria-current={on ? "page" : undefined} title={t(l.hint)}
@@ -142,8 +148,25 @@ function Links({ path, onPick }: { path: string; onPick?: () => void }) {
   );
 }
 
+/** Who is signed in, and for which company. */
+function UserCard() {
+  const { t } = usePrefs();
+  const me = useMe();
+  if (!me) return null;
+  return (
+    <Link href="/account" className="flex items-center gap-2.5 rounded-xl border border-line p-3 transition-colors hover:bg-subtle">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/10 text-[13px] font-semibold uppercase text-accent">{me.username.slice(0, 1)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium">{me.username}</span>
+        <span className="block truncate text-xs text-muted">{me.company?.name ?? t(ROLE_KEY[me.role])}{me.company ? ` · ${t(ROLE_KEY[me.role])}` : ""}</span>
+      </span>
+    </Link>
+  );
+}
+
 function Footer() {
-  return <div className="space-y-2 border-t border-line p-3"><PrefSwitches /><SystemCard /><LogoutButton /></div>;
+  const me = useMe();
+  return <div className="space-y-2 border-t border-line p-3"><PrefSwitches /><UserCard />{(!me || me.connected) && <SystemCard />}<LogoutButton /></div>;
 }
 
 export default function Nav() {
