@@ -11,6 +11,15 @@ export const env = {
   superPassword: process.env.SUPERADMIN_PASSWORD || "",
   authSecret: process.env.AUTH_SECRET || "",
   cookieSecure: process.env.COOKIE_SECURE?.toLowerCase(),
+  appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),        // website address for e-mails (else taken from the request)
+  smtp: {                                                   // e-mail for new logins / password resets; empty host = no e-mail
+    host: process.env.SMTP_HOST || "",
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: (process.env.SMTP_SECURE || "").toLowerCase() === "true" || Number(process.env.SMTP_PORT) === 465,
+    user: process.env.SMTP_USER || "",
+    pass: process.env.SMTP_PASS || "",
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || "",
+  },
   port: Number(process.env.API_PORT || process.env.PORT || 4000),
 };
 

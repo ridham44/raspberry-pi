@@ -18,10 +18,13 @@ export default function CompanyGate({ children }: { children: React.ReactNode })
   const { t } = usePrefs();
   const adminArea = path === "/admin" || path.startsWith("/admin/");
   const superadmin = me?.role === "superadmin";
+  const mustChange = !!me?.mustChangePassword && !superadmin;
   useEffect(() => { if (superadmin && !adminArea && path !== "/login") router.replace("/admin"); }, [superadmin, adminArea, path, router]);
+  useEffect(() => { if (mustChange && path !== "/account") router.replace("/account"); }, [mustChange, path, router]);
 
   if (!me || path === "/login" || path === "/admin/login") return <>{children}</>;
   if (superadmin) return adminArea ? <>{children}</> : null;
+  if (mustChange) return path === "/account" ? <>{children}</> : null;     // first sign-in: own password before anything else
   if (adminArea) return (
     <div className="card mx-auto mt-10 max-w-xl">
       <EmptyState icon="shield" title={t("adminPortal")} description={t("cNoAccess")}

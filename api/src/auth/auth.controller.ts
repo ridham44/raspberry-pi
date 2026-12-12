@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Req, Res } from "@nestjs/common"
 import type { Request, Response } from "express";
 import { env } from "../common/config";
 import { SupabaseService, fail } from "../common/supabase.service";
-import { AnyCompany, Me, Public } from "./auth.guard";
+import { AnyCompany, Me, Public, forgetUser } from "./auth.guard";
 import { type Role, type Session, SESSION_COOKIE, createSession, safeEqual } from "./session";
 
 /** HTTPS-only cookie when the site is reached over HTTPS (directly or behind a proxy that sets x-forwarded-proto).
@@ -55,7 +55,7 @@ export class AuthController {
     return { ok: true, role: session.role };
   }
 
-  // GET /api/me -> who is logged in: {username, role, builtin, company: {id, slug, name} | null}
+  // GET /api/me -> who is logged in: {username, role, builtin, company: {id, slug, name} | null, mustChangePassword}
   @AnyCompany()
   @Get("me")
   async me(@Me() s: Session) {
@@ -65,10 +65,16 @@ export class AuthController {
       const { data } = await (s.companyId ? q.eq("id", s.companyId) : q.eq("slug", s.companySlug!)).maybeSingle();
       company = data ?? (s.companySlug === "work24" ? { id: "", slug: "work24", name: "Work24" } : null);
     }
-    return { username: s.user, role: s.role, builtin: !s.userId, company, connected: s.role !== "superadmin" && s.companySlug === "work24" };
+    let mustChangePassword = false;
+    if (s.userId) {
+      const { data } = await this.sb.admin.from("app_users").select("must_change_password").eq("id", s.userId).maybeSingle();
+      mustChangePassword = !!data?.must_change_password;
+    }
+    return { username: s.user, role: s.role, builtin: !s.userId, company, mustChangePassword,
+      connected: s.role !== "superadmin" && s.companySlug === "work24" };
   }
 
-  // POST /api/me/password {"current", "next"} -> changes the logged-in user's own password
+  // POST /api/me/password {"current", "next"} -> changes the logged-in user's own password (also ends "must change")
   @AnyCompany()
   @Post("me/password")
   @HttpCode(200)
@@ -76,6 +82,7 @@ export class AuthController {
     if (!s.userId) fail("This login's password is set in the server settings, not here.", 400);
     const current = String(b?.current ?? ""), next = String(b?.next ?? "");
     if (next.length < 8 || next.length > 200) fail("The new password must be at least 8 characters.", 400);
+    if (next === current) fail("Choose a new password, different from the current one.", 400);
     const { data } = await this.sb.admin.rpc("check_login", { p_username: s.user, p_password: current });
     if (!(data as LoginRow[] | null)?.length) {
       await new Promise((r) => setTimeout(r, 600));
@@ -83,6 +90,8 @@ export class AuthController {
     }
     const { error } = await this.sb.admin.rpc("set_password", { p_user: s.userId, p_password: next });
     if (error) fail("The password could not be changed. Please try again.", 500);
+    await this.sb.admin.from("app_users").update({ must_change_password: false }).eq("id", s.userId);
+    forgetUser(s.userId!);
     return { ok: true };
   }
 

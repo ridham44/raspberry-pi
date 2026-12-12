@@ -18,10 +18,15 @@ export const Me = createParamDecorator((_: unknown, ctx: ExecutionContext) => (c
 /** Until data is filtered per company (step 4), camera data is Work24's: other companies only get their account. */
 const DATA_COMPANY = "work24";
 
-/** Every route needs a valid login session; disabled users and suspended companies are logged out within a minute. */
+type Status = { ok: boolean; mustChange: boolean; at: number };
+const active = new Map<string, Status>();                                // user id -> still allowed (60 s cache)
+/** Drop a login's cached status (after it changed its password, or an admin changed it). */
+export const forgetUser = (id: string) => active.delete(id);
+
+/** Every route needs a valid login session; disabled users and suspended companies are logged out within a minute.
+ *  A login that must change its password (new login, or reset by an admin) can only use its account until it does. */
 @Injectable()
 export class AuthGuard implements CanActivate {
-  private active = new Map<string, { ok: boolean; at: number }>();       // user id -> still allowed (60 s cache)
 
   constructor(private readonly reflector: Reflector, private readonly sb: SupabaseService) {}
 
@@ -30,8 +35,11 @@ export class AuthGuard implements CanActivate {
     if (meta<boolean>(PUBLIC)) return true;
     const req = ctx.switchToHttp().getRequest<Request & { session?: Session }>();
     const s = await verifySession(readCookie(req.headers.cookie, SESSION_COOKIE), env.authSecret, env.user);
-    if (!s || !(await this.stillActive(s))) throw new HttpException({ error: "login required" }, 401);
+    const st = s ? await this.status(s) : null;
+    if (!s || !st?.ok) throw new HttpException({ error: "login required" }, 401);
     req.session = s;
+    if (st.mustChange && !meta<boolean>(ANY_COMPANY))
+      throw new HttpException({ error: "Please choose your own password first.", code: "must_change_password" }, 403);
     const roles = meta<Role[]>(ROLES);
     if (roles) {
       if (!roles.includes(s.role)) throw new HttpException({ error: "You do not have access to this." }, 403);
@@ -45,18 +53,22 @@ export class AuthGuard implements CanActivate {
     return true;
   }
 
-  private async stillActive(s: Session): Promise<boolean> {
-    if (!s.userId)                                                       // the built-in logins from the server settings
-      return (s.role === "superadmin" && !!env.superUser && s.user === env.superUser)
+  /** Is this login still allowed, and must it change its password? Built-in logins never need to. */
+  async status(s: Session): Promise<Status> {
+    if (!s.userId) {                                                     // the built-in logins from the server settings
+      const ok = (s.role === "superadmin" && !!env.superUser && s.user === env.superUser)
         || (s.role === "owner" && s.companySlug === DATA_COMPANY && !!env.user && s.user === env.user);
-    const c = this.active.get(s.userId);
-    if (c && Date.now() - c.at < 60_000) return c.ok;
+      return { ok, mustChange: false, at: Date.now() };
+    }
+    const c = active.get(s.userId);
+    if (c && Date.now() - c.at < 60_000) return c;
     const { data, error } = await this.sb.admin.from("app_users")
-      .select("disabled, role, company:companies(status)").eq("id", s.userId).maybeSingle();
-    if (error) return c?.ok ?? false;                                     // database hiccup: keep the last answer
+      .select("*, company:companies(status)").eq("id", s.userId).maybeSingle();
+    if (error) return c ?? { ok: false, mustChange: false, at: 0 };      // database hiccup: keep the last answer
     const company = (data as { company?: { status?: string } | null } | null)?.company;
     const ok = !!data && !data.disabled && data.role === s.role && (s.role === "superadmin" || company?.status === "active");
-    this.active.set(s.userId, { ok, at: Date.now() });
-    return ok;
+    const st = { ok, mustChange: !!data?.must_change_password, at: Date.now() };
+    active.set(s.userId, st);
+    return st;
   }
 }

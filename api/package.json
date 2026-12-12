@@ -14,13 +14,17 @@
     "@nestjs/core": "^11.1.6",
     "@nestjs/platform-express": "^11.1.6",
     "@supabase/supabase-js": "^2.119.2",
+    "nodemailer": "^7.0.13",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@types/express": "^5.0.3",
     "@types/node": "^22",
+    "@types/nodemailer": "^8.0.2",
     "typescript": "^5.9.2"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

@@ -8,6 +8,7 @@ export type MeInfo = {
   username: string; role: Role; builtin: boolean;
   company: { id: string; slug: string; name: string } | null;
   connected: boolean;                        // false = this company's cameras are not connected yet
+  mustChangePassword?: boolean;              // true = new or reset login: must pick its own password first
 };
 
 const C = createContext<MeInfo | null>(null);

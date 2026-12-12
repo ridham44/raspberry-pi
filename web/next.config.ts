@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   // "standalone" = a self-contained server in .next/standalone (used by the Dockerfile)
   output: "standalone",
   // the Nest packages load at run time from node_modules (they have optional parts that must not be bundled)
-  serverExternalPackages: ["@nestjs/core", "@nestjs/common", "@nestjs/platform-express", "reflect-metadata"],
+  serverExternalPackages: ["@nestjs/core", "@nestjs/common", "@nestjs/platform-express", "reflect-metadata", "nodemailer"],
   async rewrites() {
     return API_URL ? [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }] : [];
   },

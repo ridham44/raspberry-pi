@@ -4,6 +4,7 @@ import { AuthController } from "./auth/auth.controller";
 import { AuthGuard, Public } from "./auth/auth.guard";
 import { CommandsController } from "./commands/commands.controller";
 import { SupabaseService } from "./common/supabase.service";
+import { MailService } from "./common/mail.service";
 import { LiveController } from "./live/live.controller";
 import { ReportsController } from "./reports/reports.controller";
 import { AlertsController } from "./alerts/alerts.controller";
@@ -21,6 +22,6 @@ class HealthController {
 
 @Module({
   controllers: [HealthController, AuthController, LiveController, CommandsController, ReportsController, AlertsController, AdminController],
-  providers: [SupabaseService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [SupabaseService, MailService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

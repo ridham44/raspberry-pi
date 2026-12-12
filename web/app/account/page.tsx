@@ -28,6 +28,7 @@ export default function AccountPage() {
     if (!r.ok) { toast("error", j.error ?? "Error"); return; }
     setCur(""); setNext(""); setAgain("");
     toast("success", t("aChanged"));
+    if (me?.mustChangePassword) window.location.href = "/";             // first sign-in done: open the dashboard
   };
 
   const row = (label: string, value: React.ReactNode) => (
@@ -38,6 +39,11 @@ export default function AccountPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t("account")} icon="user" eyebrow={t("aEyebrow")} description={t("aDesc")} />
+      {me?.mustChangePassword && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl bg-warn/10 p-4 text-sm ring-1 ring-warn/30">
+          <Icon name="shield" size={18} className="mt-0.5 shrink-0 text-warn" />
+          <div><p className="font-semibold">{t("aFirstTitle")}</p><p className="text-muted">{t("aFirstSub")}</p></div>
+        </div>)}
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader title={t("aEyebrow")} icon="user" />
@@ -53,7 +59,7 @@ export default function AccountPage() {
           <CardHeader title={t("aChange")} icon="shield" />
           {me?.builtin ? <p className="flex items-start gap-2 px-5 pb-5 text-sm text-muted"><Icon name="info" size={15} className="mt-0.5 shrink-0" />{t("aBuiltin")}</p> : (
             <form onSubmit={save} className="space-y-4 px-5 pb-5">
-              {([[t("aCurrent"), cur, setCur, "current-password"], [t("aNew"), next, setNext, "new-password"], [t("aConfirm"), again, setAgain, "new-password"]] as const)
+              {([[me?.mustChangePassword ? t("aTemp") : t("aCurrent"), cur, setCur, "current-password"], [t("aNew"), next, setNext, "new-password"], [t("aConfirm"), again, setAgain, "new-password"]] as const)
                 .map(([label, v, set, ac]) => (
                   <label key={label} className="block space-y-1.5 text-sm font-medium">{label}
                     <input type="password" value={v} onChange={(e) => set(e.target.value)} autoComplete={ac} required className="field w-full" />
