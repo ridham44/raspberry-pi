@@ -48,6 +48,7 @@ class Alerts:
         self.min_face = int(self.cfg.get("min_face_px", 40))
         self.match = float(self.cfg.get("staff_match", 0.40))           # SFace cosine: same person above this
         self.unknown_below = float(self.cfg.get("unknown_below", 0.30)) # clearly nobody we know below this
+        self.name_margin = float(self.cfg.get("name_margin", 0.06))    # best must beat the next person by this
         self.unknown_votes = int(self.cfg.get("unknown_votes", 3))
         self.staff_dir = Path(self.cfg.get("staff_dir") or os.environ.get("STAFF_DIR", "") or (Path(home).parent.parent / "staff"))
         self.staff = []                                   # [(staff id, name, feature)]
@@ -202,14 +203,21 @@ class Alerts:
         f = self._feature(crop)
         if f is None:
             return
-        best, who = -1.0, None
+        per = {}                                            # best score per enrolled person
         for sid, name, g in self.staff:
             c = float(np.dot(f, g) / (np.linalg.norm(f) * np.linalg.norm(g) + 1e-9))
-            if c > best:
-                best, who = c, name
+            if c > per.get(sid, (-1.0, None))[0]:
+                per[sid] = (c, name)
+        ranked = sorted(per.values(), reverse=True)
+        best, who = ranked[0] if ranked else (-1.0, None)
+        second = ranked[1][0] if len(ranked) > 1 else -1.0
         if best >= self.match:
-            st["name"] = who
-            p.staff_name = who
+            # some enrolled photos look alike (e.g. similar studio portraits): only name the person when the best
+            # match clearly beats the next person; otherwise known staff, but no name yet (no unknown alert either)
+            if best - second >= self.name_margin:
+                st["name"] = who
+                p.staff_name = who
+                self.log.info("FACE  person %s -> %s (%.2f, next %.2f)", getattr(p, "person_no", None) or p.id, who, best, second)
         elif best < self.unknown_below:
             st["low"] += 1
             if st["low"] >= self.unknown_votes:

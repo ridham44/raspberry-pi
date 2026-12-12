@@ -1,5 +1,6 @@
 // Copy every file of the Supabase Storage bucket "ai-reports" into the new PostgreSQL's files table (same paths).
-// Supabase is only read. Files already copied with the same size are skipped, so it can be run again.
+// Supabase is only read. Files already copied with the same size are skipped, files deleted there are deleted
+// here, so it can be run again (a mirror).
 // Usage: node --env-file=../../.env copy-files.mjs [--list]
 import { readFileSync } from "node:fs";
 import { client } from "./db.mjs";
@@ -55,6 +56,9 @@ for (let i = 0; i < todo.length; i += 8) {                         // 8 download
   }
   if ((i / 8) % 25 === 0) console.log(`  ${Math.min(i + 8, todo.length)} / ${todo.length}`);
 }
+// mirror deletions too (e.g. notifications cleared on the website since the last copy)
+const gone = (await c.query("delete from files where not (path = any($1::text[])) returning path", [all.map((f) => f.path)])).rowCount;
+if (gone) console.log(`removed ${gone} files that are no longer in Supabase`);
 const n = (await c.query("select count(*)::int n, coalesce(sum(size),0)::bigint b from files")).rows[0];
 console.log(`copied ${copied} (${(bytes / 1048576).toFixed(1)} MB), already there ${skipped}, failed ${failed}. files table now: ${n.n} files, ${(Number(n.b) / 1048576).toFixed(1)} MB`);
 await c.end();

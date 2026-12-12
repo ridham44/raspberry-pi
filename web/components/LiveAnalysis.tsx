@@ -10,7 +10,7 @@ import Icon from "@/components/ui/Icon";
 /** Live analysis: every camera the AI is analysing right now (whatever PC on the site runs it). */
 type GwCam = { key: string; name: string; ai: boolean };
 type Gw = { cams: GwCam[]; max_ai: number; mem_free_mb: number };
-type Person = { id: number; person_no?: number | null; doing?: string; posture?: string; near?: string[] };
+type Person = { id: number; person_no?: number | null; name?: string | null; doing?: string; posture?: string; near?: string[] };
 type Live = { device_id: string; in_cabin: number; objects_now: Record<string, number> | null; people: Person[] | null; updated_at: string };
 
 export default function LiveAnalysis() {
@@ -105,7 +105,7 @@ export default function LiveAnalysis() {
                         <li key={p.id} className="flex items-center gap-2.5 rounded-xl bg-subtle/50 px-2.5 py-2 ring-1 ring-line">
                           <span className="num grid h-7 w-7 shrink-0 place-items-center rounded-full bg-panel text-xs font-semibold ring-1 ring-line">{p.person_no ?? "·"}</span>
                           <span className="min-w-0">
-                            <span className="block text-[13px] font-medium leading-tight">{p.person_no ? `${t("person")} ${p.person_no}` : t("newPerson")}</span>
+                            <span className="block truncate text-[13px] font-medium leading-tight">{p.name ?? (p.person_no ? `${t("person")} ${p.person_no}` : t("newPerson"))}</span>
                             <span className="block truncate text-xs text-muted">{p.doing || p.posture || "—"}</span>
                           </span>
                         </li>
