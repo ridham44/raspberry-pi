@@ -114,3 +114,11 @@ table_monitor:                               # Smart Table Monitoring (draw the 
     eat_finish_s: 300                        # no eating action for 5 min = meal finished (finish time = last bite)
     eating_needs_food: true                  # hand-to-mouth counts as eating only while food is on the table
   # food_labels / food_related / ignore: optional lists to override the defaults in table_monitor.py
+
+alerts:                          # notifications (cabin/alerts.py) -> website Notifications page
+  fall: true                     # lying down within 4 s of standing, for 3 s
+  unknown_person: true           # face not matching any enrolled staff (Staff page)
+  fire: true                     # fire / smoke: alert when 2 of 3 checks (4 s apart) see it at >= safety_conf
+  smoking: false                 # no reliable cigarette detector yet (12 Dec test: false alarms on office cameras)
+  safety_model: models/safety/fire_smoke_v8n.pt   # missing file = fire alerts off, with a warning in the log
+  safety_conf: 0.5
