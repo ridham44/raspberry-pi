@@ -18,7 +18,7 @@ export default function StatusPill({ online, lastMs, now, label = "Camera" }: {
   );
 }
 
-/** Small grey fact chip next to the status (fps, temperature, mode...). */
+/** Small grey fact chip next to the status (fps, mode...). */
 export function MetaChip({ children, tone, title }: { children: React.ReactNode; tone?: "bad" | "warn"; title?: string }) {
   return (
     <span title={title} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] ${

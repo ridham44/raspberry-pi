@@ -11,7 +11,13 @@ const nextConfig: NextConfig = {
     return [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }];
   },
   async redirects() {
-    return [{ source: "/tabel", destination: "/table", permanent: false }];
+    return [
+      { source: "/tabel", destination: "/table", permanent: false },
+      { source: "/live-pc", destination: "/live", permanent: true },
+      { source: "/live-pi", destination: "/live", permanent: true },
+      { source: "/heatmap", destination: "/", permanent: true },
+      { source: "/history", destination: "/", permanent: true },
+    ];
   },
 };
 

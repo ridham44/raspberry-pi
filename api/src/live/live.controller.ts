@@ -2,7 +2,7 @@ import { Controller, Get, Query } from "@nestjs/common";
 import { DEVICE, istDayStartUtc } from "../common/config";
 import { SupabaseService, fail } from "../common/supabase.service";
 
-/** Read-only live data (ported from web/app/api/{count,count/history,status,cabin,tables,objects,visits}). */
+/** Read-only live data (ported from web/app/api/{count,status,cabin,tables,objects,visits}). */
 @Controller()
 export class LiveController {
   constructor(private readonly sb: SupabaseService) {}
@@ -21,28 +21,11 @@ export class LiveController {
     return { ...l.data, inside_raw: l.data.inside, correction: corr, inside: Math.max(0, l.data.inside + corr) };
   }
 
-  // GET /api/count/history?range=day (default, last 30 days) | hour (today, or ?date=YYYY-MM-DD)
-  @Get("count/history")
-  async history(@Query("range") range = "day", @Query("date") date?: string) {
-    const db = this.sb.anon;
-    if (range === "hour") {
-      const d = date ?? new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-      const { data, error } = await db.from("hourly_stats").select("hour,ins,outs").eq("device_id", DEVICE)
-        .gte("hour", `${d}T00:00:00`).lt("hour", `${d}T23:59:59`).order("hour");
-      if (error) fail(error.message);
-      return { range, date: d, timezone: "Asia/Kolkata", data };
-    }
-    const { data, error } = await db.from("daily_stats").select("day,ins,outs,visits,avg_duration_s")
-      .eq("device_id", DEVICE).order("day", { ascending: false }).limit(30);
-    if (error) fail(error.message);
-    return { range: "day", timezone: "Asia/Kolkata", data };
-  }
-
   // GET /api/status -> device health (online = data in the last 45 seconds)
   @Get("status")
   async status() {
     const { data, error } = await this.sb.anon.from("devices")
-      .select("id,name,last_seen,fps,cpu_temp,source,error,video_url").eq("id", DEVICE).maybeSingle();
+      .select("id,name,last_seen,fps,source,error,video_url").eq("id", DEVICE).maybeSingle();
     if (error) fail(error.message);
     if (!data) fail("device not found", 404);
     const online = !!data.last_seen && Date.now() - new Date(data.last_seen).getTime() < 45e3;

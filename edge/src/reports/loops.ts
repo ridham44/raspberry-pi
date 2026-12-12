@@ -10,7 +10,7 @@ import { answerQuestion, translateReport } from "./ai";
 import { appendText, dumps, pyBool, pyDumps, pyIn, pyInt, pyOr, pyRepr, pyStr, readText, strSort, writeText } from "./py";
 import { dayStartKeepUs, makeReport } from "./report";
 import { DAYS, MODEL, OFFICE, PERIOD, SAMPLE_S, WATCH_EVERY_S, WATCH_KEEP_DAYS, dataFile, loadYaml, pcFile, rt } from "./runtime";
-import { Dict, cameras, envFile, envStats, get, loadSamples, readSensors, sampleFile, takeSample } from "./samples";
+import { Dict, cameras, get, loadSamples, sampleFile, takeSample } from "./samples";
 import { aggregate, nextReportTime } from "./stats";
 
 // ------------------------------------------------------------------ stopping (Nest shutdown)
@@ -49,8 +49,6 @@ const today = (t: number) => fmt(t, "%Y-%m-%d");
 export async function sampleOnce() {
   const rows = await takeSample();
   if (rows.length) appendText(sampleFile(today(rt.now())), rows.map((r) => dumps(r) + "\n").join(""));
-  const env = await readSensors();
-  if (env.length) appendText(envFile(today(rt.now())), env.map((r) => dumps(r) + "\n").join(""));
 }
 
 // ------------------------------------------------------------------ dashboard: today.json + days.json
@@ -60,9 +58,7 @@ export async function dashboardOnce() {
   const day = rt.now();
   const day0 = istDayStart(day);
   const stats = aggregate(loadSamples(day0, now), day0, now);
-  const env = Object.fromEntries(Object.entries(envStats(day0, now))
-    .map(([r, e]) => [r, Object.fromEntries(Object.entries(e).filter(([k]) => k !== "_steps"))]));
-  await rt.putJson("today.json", { date: today(day), at: isoIst(day), rooms: stats, env });
+  await rt.putJson("today.json", { date: today(day), at: isoIst(day), rooms: stats });
   const days = pyOr(await rt.getJson("days.json", {}), {}) as Dict;
   if (pyBool(stats))
     days[today(day)] = Object.fromEntries(Object.entries(stats)

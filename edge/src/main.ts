@@ -3,7 +3,7 @@
 //   tunnel   cloudflared quick tunnel to the gateway, renewed when it dies
 //   wifi     stays on the office Wi-Fi that reaches the NVR
 //   reports  samples the AI cameras every 20 s, hourly / lunch / Conference AI reports, questions, schedule
-// EDGE_PARTS=gateway,tunnel,wifi,reports (default: all). EDGE_PORT overrides the port. EDGE_READONLY=1 = test mode
+// EDGE_PARTS=gateway,tunnel,wifi,reports (default: all; notifications + staff sync run with the gateway). EDGE_PORT overrides the port. EDGE_READONLY=1 = test mode
 // (no commands, heartbeat, AI processes, tunnel, Wi-Fi changes or reports), safe next to the live system.
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
@@ -13,10 +13,11 @@ import { GatewayService, READONLY } from "./gateway/gateway.service";
 import { TunnelService } from "./tunnel/tunnel.service";
 import { WifiService } from "./wifi/wifi.service";
 import { loadReports } from "./reports/load";
+import { AlertsService } from "./alerts/alerts.service";
 
 const PARTS = new Set((process.env.EDGE_PARTS || "gateway,tunnel,wifi,reports").split(",").map((s) => s.trim()));
 
-@Module({ controllers: [GatewayController], providers: [GatewayService, TunnelService, WifiService] })
+@Module({ controllers: [GatewayController], providers: [GatewayService, TunnelService, WifiService, AlertsService] })
 class EdgeModule {}
 
 async function bootstrap() {
@@ -35,6 +36,7 @@ async function bootstrap() {
   }
   if (PARTS.has("tunnel")) app.get(TunnelService).start(port);
   if (PARTS.has("wifi")) app.get(WifiService).start();
+  if (PARTS.has("gateway")) app.get(AlertsService).start();         // notifications up, enrolled staff down
   if (PARTS.has("reports")) await loadReports();
   console.log(`edge running on ${host}:${port}: ${[...PARTS].join(", ")}`);
 }

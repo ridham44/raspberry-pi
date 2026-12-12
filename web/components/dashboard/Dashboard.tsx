@@ -1,6 +1,6 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import Button, { Spinner } from "@/components/ui/Button";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import Segmented from "@/components/ui/Segmented";
@@ -8,28 +8,24 @@ import { Skeleton } from "@/components/ui/Feedback";
 import { StatusDot } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/Toast";
 import { STR, EXAMPLES, actName, type Key, type Lang } from "@/lib/reportsI18n";
+import { usePrefs } from "@/lib/prefs";
 
 /* The office dashboard (home page): today's team behaviour from the live camera analysis, the AI reports
    written from it, and "Ask the AI". Data comes from pcedge/ai_reports.py via /api/ai-reports and /api/ai-ask. */
 
 const LangCtx = createContext<Lang>("en");
-const useLang = () => { const l = useContext(LangCtx); return { lang: l, t: (k: Key) => STR[l][k] }; };
+const useLang = () => { const { lang: l } = usePrefs(); return { lang: l, t: (k: Key) => STR[l][k] }; };
 
 // ------------------------------------------------------------------ data shapes (written by pcedge/ai_reports.py)
-type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number>;
-  temp_c?: number; humidity?: number };
-type Env = { temp_c_avg: number; temp_c_min: number; temp_c_max: number; humidity_avg: number | null;
-  now: { temp_c: number; humidity: number | null; at: string } };
+type Step = { from: string; avg_people: number; peak_people?: number; standing_pct: number; main_activity: string; activity_pct?: Record<string, number> };
 type Room = { minutes_observed: number; samples: number; people_avg: number; people_peak: number; room_occupied_pct: number; cameras?: string[];
-  posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[];
-  by_temp?: Record<string, TempBin> };
-type TempBin = { minutes: number; obs: number; computer_work_pct: number; conversation_pct: number; standing_pct: number; people_avg: number };
+  posture_pct: Record<string, number>; activity_pct: Record<string, number>; objects_avg?: Record<string, number>; timeline_10min?: Step[] };
 export type Meta = { id: string; created_at: string; trigger: "schedule" | "manual"; kind: string; from: string; to: string;
   status: "ok" | "failed" | "no_data"; title: string; summary: string; rooms: string[]; model?: string; cost_usd?: number | null;
   title_gu?: string | null; summary_gu?: string | null };
 export type Report = Meta & { markdown: string; stats?: Record<string, Room>; gu?: { title: string; summary: string; markdown: string } | null };
 type Status = { at: string; model: string; rooms_now: string[]; next_report: string } | null;
-type Today = { date: string; at: string; rooms: Record<string, Room>; env?: Record<string, Env> } | null;
+type Today = { date: string; at: string; rooms: Record<string, Room> } | null;
 type Row = Record<string, number | string>;
 
 // ------------------------------------------------------------------ colour follows the entity, fixed order (validated palette in globals.css)
@@ -51,6 +47,8 @@ const TZ = "Asia/Kolkata";
 const time = (s: string) => new Date(s).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 const date = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: TZ });
 const r1 = (x: number) => Math.round(x * 10) / 10;
+/** YYYY-MM-DD of a time in office time (IST). */
+const istDay = (s: string | number) => new Date(s).toLocaleDateString("en-CA", { timeZone: TZ });
 const num = (r: Row, k: string) => Number(r[k]) || 0;
 
 // ------------------------------------------------------------------ building blocks
@@ -222,14 +220,13 @@ export default function Dashboard() {
   const [days, setDays] = useState<Record<string, Record<string, Room>>>({});
   const [pending, setPending] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);      // report calendar: null = newest day with reports
   const [rep, setRep] = useState<Report | null>(null);
   const [latest, setLatest] = useState<Report | null>(null);
   const [asked, setAsked] = useState<number | null>(null);
   const [view, setView] = useState<"chart" | "table">("chart");
   const [now, setNow] = useState<number | null>(null);
-  const [lang, setLangState] = useState<Lang>("en");
-  useEffect(() => { try { if (localStorage.getItem("reports-lang") === "gu") setLangState("gu"); } catch { /* ignore */ } }, []);
-  const setLang = (l: Lang) => { setLangState(l); try { localStorage.setItem("reports-lang", l); } catch { /* ignore */ } };
+  const { lang } = usePrefs();
   const t = (k: Key) => STR[lang][k];
 
   const load = useCallback(async () => {
@@ -279,13 +276,13 @@ export default function Dashboard() {
     for (const room of rooms) {
       for (const s of R[room].timeline_10min ?? []) {
         const row = steps.get(s.from) ?? { t: s.from };
-        row[room] = s.avg_people; row[`${room} standing`] = s.standing_pct;
+        row[room] = Math.round(s.avg_people); row[`${room} standing`] = s.standing_pct;
         steps.set(s.from, row);
         if ((s.peak_people ?? 0) > peakN) { peakN = s.peak_people ?? 0; peakAt = s.from; }
       }
     }
     const people = [...steps.values()].sort((a, b) => String(a.t).localeCompare(String(b.t)));
-    const total = people.map((r) => ({ t: String(r.t), v: r1(rooms.reduce((a, x) => a + num(r, x), 0)) }));
+    const total = people.map((r) => ({ t: String(r.t), v: Math.round(rooms.reduce((a, x) => a + num(r, x), 0)) }));
     const roomMix = rooms.map((room) => ({ room, ...Object.fromEntries(ACTS.map((k) => [k, R[room].activity_pct[k] ?? 0])) }));
     // whole-office figures, weighted by how many people each room had
     const W = rooms.reduce((a, r) => a + R[r].people_avg * R[r].samples, 0) || 1;
@@ -314,36 +311,16 @@ export default function Dashboard() {
   }).filter((x) => x.seen), [days, dayRoom]);
   const dailyActs = ACTS.filter((k) => daily.some((r) => num(r as unknown as Row, k) > 0));
 
-  // room sensor (ESP32 + DHT11): the first room with a reading, and its 10-minute temperature line
-  const envRoom = Object.keys(today?.env ?? {}).sort(byRoom)[0];
-  const env = envRoom ? today!.env![envRoom] : undefined;
-  const envLine = envRoom ? (today?.rooms[envRoom]?.timeline_10min ?? []).filter((s) => s.temp_c != null).map((s) => ({ t: s.from, v: s.temp_c! })) : [];
-
-  // temperature and team work through today (same 10-minute steps), and work at each temperature over all days
-  const tw = useMemo(() => !envRoom ? [] : (today?.rooms[envRoom]?.timeline_10min ?? []).filter((s) => s.temp_c != null)
-    .map((s) => ({ t: s.from, temp: s.temp_c!, hum: s.humidity ?? null, cw: Object.keys(s.activity_pct ?? {}).length ? s.activity_pct!["computer work"] ?? 0 : null })), [today, envRoom]);
-  const tempRoom = envRoom ?? Object.values(days).flatMap((R) => Object.keys(R).filter((r) => R[r].by_temp))[0];
-  const byTemp = useMemo(() => {
-    if (!tempRoom) return { rows: [] as Row[], minutes: 0, nDays: 0 };
-    const acc = new Map<number, { obs: number; cw: number; talk: number; stand: number; minutes: number; people: number }>();
-    let nDays = 0;
-    for (const R of Object.values(days)) {
-      const bt = R[tempRoom]?.by_temp;
-      if (!bt) continue;
-      nDays++;
-      for (const [T, b] of Object.entries(bt)) {
-        const a = acc.get(Number(T)) ?? { obs: 0, cw: 0, talk: 0, stand: 0, minutes: 0, people: 0 };
-        a.obs += b.obs; a.cw += b.computer_work_pct * b.obs; a.talk += b.conversation_pct * b.obs; a.stand += b.standing_pct * b.obs;
-        a.minutes += b.minutes; a.people += b.people_avg * b.minutes;
-        acc.set(Number(T), a);
-      }
-    }
-    const rows = [...acc.entries()].sort((x, y) => x[0] - y[0]).map(([T, a]) => ({
-      T: `${T} °C`, cw: r1(a.cw / (a.obs || 1)), talk: r1(a.talk / (a.obs || 1)), stand: r1(a.stand / (a.obs || 1)),
-      minutes: a.minutes, people: r1(a.people / (a.minutes || 1)) }));
-    return { rows, minutes: rows.reduce((s, r) => s + r.minutes, 0), nDays };
-  }, [days, tempRoom]);
-  const comfortPct = tw.length ? Math.round(100 * tw.filter((s) => s.temp >= 23 && s.temp <= 26).length / tw.length) : null;
+  // report calendar: the reports written for one day (default: the newest day that has reports)
+  const reportDays = useMemo(() => [...new Set((list ?? []).map((m) => istDay(m.from)))].sort().reverse(), [list]);
+  const shownDay = day ?? reportDays[0] ?? null;
+  const dayList = useMemo(() => (list ?? []).filter((m) => istDay(m.from) === shownDay), [list, shownDay]);
+  const pickDay = (d: string) => {
+    setDay(d);
+    const first = (list ?? []).find((m) => istDay(m.from) === d);
+    setSel(first ? first.id : null);
+  };
+  const todayIst = now === null ? null : istDay(now);
 
   const online = !!status && now !== null && now - new Date(status.at).getTime() < 3 * 60e3;
   const hasToday = rooms.length > 0;
@@ -369,7 +346,6 @@ export default function Dashboard() {
             <p className="mt-2 text-sm leading-relaxed text-muted">{t("desc")}</p>
           </div>
           <div className="flex flex-col items-end gap-3">
-            <Segmented label={t("lang")} value={lang} onChange={setLang} options={[{ value: "en", label: "English" }, { value: "gu", label: "ગુજરાતી" }]} />
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" size="sm" icon="calendar" disabled={!!asked} onClick={() => generate("today")}>{t("reportToday")}</Button>
               <Button size="sm" icon="spark" loading={!!asked} onClick={() => generate("30m")}>{t("generate")}</Button>
@@ -399,9 +375,9 @@ export default function Dashboard() {
         <Kpi label={t("computerWork")} icon="activity" tone="var(--series-1)" loading={loading} value={hasToday ? `${d.focus}%` : "—"}
           hint={hasToday ? `${t("standing")} ${d.standing}% · ${t("shareSeen")}` : t("shareSeen")}
           footer={hasToday ? <Meter pct={d.focus} color="var(--series-1)" /> : undefined} />
-        <Kpi label={t("roomTemp")} icon="thermo" tone="var(--series-4)" loading={loading} value={env ? `${env.now.temp_c} °C` : "—"}
-          hint={env ? `${env.now.humidity != null ? `${t("humidity")} ${env.now.humidity}% · ` : ""}${envRoom} · ${env.now.at}` : t("noSensor")}
-          footer={envLine.length > 1 ? <Sparkline data={envLine} /> : undefined} />
+        <Kpi label={t("aiCams")} icon="eye" tone="var(--series-3)" loading={loading}
+          value={online ? new Set(status!.rooms_now.map((r) => r.replace(/\s*\(view \d+\)$/, ""))).size : 0}
+          hint={online && status!.rooms_now.length ? [...new Set(status!.rooms_now.map((r) => r.replace(/\s*\(view \d+\)$/, "")))].join(", ") : t("noAiCam")} />
       </div>
 
       {/* ------------------------------------------------ people + latest insight */}
@@ -425,7 +401,7 @@ export default function Dashboard() {
                     dot={false} activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} connectNulls />)}
                 </AreaChart>
               </ResponsiveContainer></div>
-              <Legend items={rooms.map((r) => ({ name: r, color: roomColor(r), value: `${t("avg")} ${today!.rooms[r].people_avg} · ${t("peak")} ${today!.rooms[r].people_peak}` }))} />
+              <Legend items={rooms.map((r) => ({ name: r, color: roomColor(r), value: `${t("avg")} ${Math.round(today!.rooms[r].people_avg)} · ${t("peak")} ${today!.rooms[r].people_peak}` }))} />
             </>}
         </Panel>
 
@@ -534,100 +510,30 @@ export default function Dashboard() {
         </Panel>
       </div>
 
-      {/* ------------------------------------------------ temperature and work (room sensor) */}
-      <div className="flex items-end justify-between gap-3 pt-2">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">{t("tempSection")}</h2>
-          <p className="text-[13px] text-muted">{t("tempSectionSub")}{tempRoom ? ` · ${tempRoom}` : ""}</p>
-        </div>
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-5">
-        <Panel title={t("twTitle")} sub={t("twSub")} icon="thermo" className="xl:col-span-3">
-          {loading ? <Skeleton className="h-72 w-full" /> : tw.length === 0 ? <Empty text={t("noTemp")} icon="thermo" /> : view === "table"
-            ? <Table head={[t("time"), t("tempLbl"), t("humidity"), t("cwLbl")]}
-                rows={tw.map((s) => [s.t, `${s.temp} °C`, s.hum != null ? `${s.hum}%` : "—", s.cw != null ? `${s.cw}%` : "—"])} />
-            : <>
-              {env && <div className="mb-4 flex flex-wrap gap-2">
-                <Chip>{t("nowLbl")} <b className="num font-semibold text-ink">{env.now.temp_c} °C</b></Chip>
-                <Chip>{t("range")} <b className="num font-semibold text-ink">{env.temp_c_min}–{env.temp_c_max} °C</b></Chip>
-                {env.humidity_avg != null && <Chip>{t("humidity")} <b className="num font-semibold text-ink">{env.humidity_avg}%</b></Chip>}
-                {comfortPct != null && <Chip>{t("comfortable")} <b className="num font-semibold text-ink">{comfortPct}%</b></Chip>}
-              </div>}
-              <div className="h-72"><ResponsiveContainer>
-                <ComposedChart data={tw} margin={{ top: 8, right: 0, bottom: 0, left: -4 }}>
-                  <defs><linearGradient id="temp-fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--series-4)" stopOpacity={0.22} /><stop offset="100%" stopColor="var(--series-4)" stopOpacity={0} />
-                  </linearGradient></defs>
-                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="t" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} minTickGap={24} />
-                  <YAxis yAxisId="w" tick={{ ...axis, fill: "var(--series-1)" }} tickLine={false} axisLine={false} width={52} unit="%"
-                    domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} />
-                  {/* fixed comfortable-to-hot scale, so a 1-degree change does not look like a big swing */}
-                  <YAxis yAxisId="t" orientation="right" tick={{ ...axis, fill: "var(--series-4)" }} tickLine={false} axisLine={false} width={44} unit="°"
-                    allowDecimals={false} ticks={[18, 22, 26, 30, 34]}
-                    domain={[(m: number) => Math.min(18, Math.floor(m)), (m: number) => Math.max(34, Math.ceil(m))]} />
-                  <Tooltip {...tip} cursor={{ stroke: "var(--line-strong)" }}
-                    formatter={(v, n, p) => n === "temp"
-                      ? [`${v} °C${p.payload.hum != null ? ` · ${t("humidity")} ${p.payload.hum}%` : ""}`, t("tempLbl")]
-                      : [v == null ? "—" : `${v}%`, t("cwLbl")]} />
-                  <Area yAxisId="t" dataKey="temp" type="monotone" stroke="var(--series-4)" strokeWidth={2} fill="url(#temp-fill)" dot={false}
-                    activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
-                  <Line yAxisId="w" dataKey="cw" type="monotone" stroke="var(--series-1)" strokeWidth={2} dot={false}
-                    activeDot={{ r: 4, stroke: "var(--panel)", strokeWidth: 2 }} isAnimationActive={false} />
-                </ComposedChart>
-              </ResponsiveContainer></div>
-              <Legend items={[{ name: `${t("cwLbl")} (%, ${t("leftAxis")})`, color: "var(--series-1)" },
-                { name: `${t("tempLbl")} (°C, ${t("rightAxis")})`, color: "var(--series-4)" }]} />
-            </>}
-        </Panel>
-
-        <Panel title={t("btTitle")} sub={t("btSub")} icon="chart" className="xl:col-span-2">
-          {loading ? <Skeleton className="h-72 w-full" /> : byTemp.rows.length === 0 ? <Empty text={t("noTemp")} icon="thermo" /> : view === "table"
-            ? <Table head={[t("tempLbl"), t("cwLbl"), actName(lang, "conversation"), t("standing"), t("minutesLbl")]}
-                rows={byTemp.rows.map((r) => [String(r.T), `${r.cw}%`, `${r.talk}%`, `${r.stand}%`, String(r.minutes)])} />
-            : <>
-              <div className="h-64"><ResponsiveContainer>
-                <BarChart data={byTemp.rows} margin={{ top: 8, right: 8, bottom: 0, left: -4 }}>
-                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="T" tick={axis} tickLine={false} axisLine={{ stroke: "var(--line)" }} />
-                  <YAxis tick={axis} tickLine={false} axisLine={false} width={52} unit="%" domain={[0, 100]} />
-                  <Tooltip {...tip} cursor={{ fill: "var(--subtle)" }} content={({ active, payload }) => {
-                    const r = active && payload?.[0]?.payload as Row | undefined;
-                    if (!r) return null;
-                    return (
-                      <div style={tip.contentStyle}>
-                        <p className="mb-1 font-semibold">{r.T}</p>
-                        <p>{t("cwLbl")}: <b className="num">{r.cw}%</b></p>
-                        <p className="text-muted">{actName(lang, "conversation")} {r.talk}% · {t("standing")} {r.stand}%</p>
-                        <p className="text-muted">{t("avgPeople")} {r.people} · {r.minutes} {t("minutesLbl")}</p>
-                      </div>);
-                  }} />
-                  <Bar dataKey="cw" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false}>
-                    {byTemp.rows.map((r) => <Cell key={String(r.T)} fill="var(--series-1)" fillOpacity={num(r, "minutes") < 30 ? 0.35 : 1} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer></div>
-              <p className="mt-3 text-[12px] leading-relaxed text-muted">
-                {t("basedOn")} <b className="num text-ink">{r1(byTemp.minutes / 60)} h</b> {t("over")} <b className="num text-ink">{byTemp.nDays}</b> {t(byTemp.nDays === 1 ? "dayLbl" : "daysLbl")}. {t("tempCaution")}
-              </p>
-            </>}
-        </Panel>
-      </div>
-
       <AskAI />
 
       {/* ------------------------------------------------ reports */}
       <div id="report-reader" className="grid scroll-mt-6 gap-5 lg:grid-cols-[340px_1fr]">
         <aside className="card flex max-h-[85vh] flex-col overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <h2 className="text-[15px] font-semibold tracking-tight">{t("archive")}</h2>
-            {list && <span className="num rounded-md bg-subtle px-1.5 py-0.5 text-xs font-medium text-muted ring-1 ring-line ring-inset">{list.length}</span>}
+          <div className="space-y-3 border-b border-line px-4 py-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[15px] font-semibold tracking-tight">{t("archive")}</h2>
+              {list && <span className="num rounded-md bg-subtle px-1.5 py-0.5 text-xs font-medium text-muted ring-1 ring-line ring-inset">{dayList.length}</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="relative flex-1">
+                <span className="sr-only">{t("pickDate")}</span>
+                <Icon name="calendar" size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+                <input type="date" value={shownDay ?? ""} max={todayIst ?? undefined} onChange={(e) => e.target.value && pickDay(e.target.value)}
+                  className="num h-9 w-full rounded-[10px] border border-line bg-subtle/60 pl-8 pr-2 text-sm outline-none focus:border-accent" />
+              </label>
+              <Button variant="outline" size="sm" disabled={!todayIst || shownDay === todayIst} onClick={() => todayIst && pickDay(todayIst)}>{t("todayBtn")}</Button>
+            </div>
           </div>
           <div className="scroll-panel flex-1 space-y-1 overflow-y-auto p-2">
             {loading ? [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-16 w-full" />)
-              : list!.length === 0 ? <p className="px-3 py-8 text-sm text-muted">{t("noReports")}</p>
-              : list!.map((m) => {
+              : dayList.length === 0 ? <p className="px-3 py-8 text-sm text-muted">{list!.length === 0 ? t("noReports") : t("noReportsDay")}</p>
+              : dayList.map((m) => {
                 const on = sel === m.id;
                 return (
                   <button key={m.id} type="button" onClick={() => setSel(m.id)} aria-current={on ? "true" : undefined}
@@ -675,7 +581,7 @@ export function ReportView({ rep, view, onReload }: { rep: Report; view: "chart"
   const steps = useMemo(() => {
     const m = new Map<string, Row>();
     for (const r of rooms) for (const s of rep.stats![r].timeline_10min ?? []) {
-      const row = m.get(s.from) ?? { t: s.from }; row[r] = s.avg_people; m.set(s.from, row);
+      const row = m.get(s.from) ?? { t: s.from }; row[r] = Math.round(s.avg_people); m.set(s.from, row);
     }
     return [...m.values()].sort((a, b) => String(a.t).localeCompare(String(b.t)));
   }, [rep, rooms]);
@@ -699,7 +605,7 @@ export function ReportView({ rep, view, onReload }: { rep: Report; view: "chart"
               <div key={room} className="rounded-2xl border border-line bg-subtle/30 px-4 py-4">
                 <p className="flex items-center gap-2 text-sm font-semibold"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: roomColor(room) }} />{room}</p>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                  {[[t("avgPeople"), s.people_avg], [t("peak"), s.people_peak], [t("occupied"), `${s.room_occupied_pct}%`]].map(([k, v]) => (
+                  {[[t("avgPeople"), Math.round(s.people_avg)], [t("peak"), s.people_peak], [t("occupied"), `${s.room_occupied_pct}%`]].map(([k, v]) => (
                     <div key={k as string} className="rounded-xl bg-panel py-2 ring-1 ring-line"><div className="num text-lg font-semibold">{v}</div><div className="text-[11px] text-muted">{k}</div></div>
                   ))}
                 </div>

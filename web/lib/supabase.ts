@@ -6,8 +6,8 @@ export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 );
 
-/** Cameras on the Pi. Each one is its own device in Supabase (own live data, visits, history and video link). */
-/** `key` = the Pi gateway's name for the camera (snapshots, AI selection); `id` = its Supabase device. */
+/** The site's cameras. Each one is its own device in Supabase (own live data and visits).
+ *  `key` = the gateway's name for the camera (snapshots, AI selection); `id` = its Supabase device. */
 export const CAMERAS: { key: string; id: string; name: string; hint: string }[] = [
   { key: "ch01", id: "nvr-ch01", name: "Staircase", hint: "NVR channel 1" },
   { key: "ch02", id: "nvr-ch02", name: "Operation", hint: "NVR channel 2" },
@@ -19,40 +19,10 @@ export const CAMERAS: { key: string; id: string; name: string; hint: string }[] 
   { key: "ch09", id: "nvr-ch09", name: "Kitchen", hint: "NVR channel 9" },
   { key: "ch10", id: "nvr-ch10", name: "Corridor", hint: "NVR channel 10" },
   { key: "ch11", id: "nvr-ch11", name: "Development (view 2)", hint: "NVR channel 11 · second view of Development" },
-  { key: "picam", id: "work24rspi-picam", name: "Pi camera", hint: "Raspberry Pi ribbon camera" },
 ];
-/** The Pi's NVR gateway: serves every camera's snapshot and runs the AI selection. */
+/** The site's gateway: serves every camera's snapshot and runs the AI selection. */
 export const GATEWAY_DEVICE = "work24rspi-nvr";
 export const MAX_AI = 4;
-const CAM_KEY = "netraiq-cam";
-/** Camera shown when none was picked yet. (Cabin and Server room cameras are not used.) */
-const DEFAULT_CAMERA = "nvr-ch08";
-
-/** Selected camera: ?cam=<id> in the link, else the last choice in this browser, else the CCTV camera.
- *  On the server (and during the first render) it is always the default camera. */
-function pickDevice(): string {
-  const fallback = DEFAULT_CAMERA;
-  if (typeof window === "undefined") return fallback;
-  try {
-    const q = new URLSearchParams(window.location.search).get("cam");
-    if (q && CAMERAS.some((c) => c.id === q)) { window.localStorage.setItem(CAM_KEY, q); return q; }
-    const saved = window.localStorage.getItem(CAM_KEY);
-    if (saved && CAMERAS.some((c) => c.id === saved)) return saved;
-  } catch { /* storage blocked: use the default camera */ }
-  return fallback;
-}
-
-export const DEVICE = pickDevice();
-
-/** Switch camera: remembered in this browser, then the page reloads so every query uses the new device. */
-export function setCamera(id: string, path?: string) {
-  try { window.localStorage.setItem(CAM_KEY, id); } catch { /* ignore */ }
-  const u = new URL(window.location.href);
-  u.searchParams.delete("cam");
-  if (path) u.pathname = path;
-  window.location.href = u.toString();
-}
-
 export type Door = { name: string; in: number; out: number };
 export type Live = {
   device_id: string; inside: number; total_in: number; total_out: number;
@@ -63,7 +33,7 @@ export type Device = {
   cpu_temp: number | null; source: string | null; error: string | null; video_url: string | null;
 };
 export type Visit = {
-  id: number; track_id: number | null; door_in: string | null; door_out: string | null;
+  id: number; device_id: string; track_id: number | null; door_in: string | null; door_out: string | null;
   in_time: string; out_time: string | null; duration_s: number | null; status: "inside" | "completed";
   source?: string; doing?: string | null; attention?: string | null; person_no?: number | null;
   gender?: { label: string; conf: number | null } | null;
@@ -89,7 +59,7 @@ export type PersonDay = {
 export type Cabin = {
   device_id: string; in_cabin: number; visitors_today: number; peak_today: number;
   objects_now: Record<string, number>; objects_unique: Record<string, number>; people: PersonCard[];
-  system: { mode?: string; heat?: string; temp?: number; fps?: number; camera_error?: string | null };
+  system: { mode?: string; heat?: string; fps?: number; camera_error?: string | null };
   updated_at: string;
 };
 export type ObjectEvent = {

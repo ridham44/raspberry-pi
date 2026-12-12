@@ -26,9 +26,6 @@ export function askAiRequest(stats: Dict, t0: number, t1: number, kind: string, 
     + "Activity categories come from pose + objects near each person: 'computer work' = at a laptop/keyboard, "
     + "'no task detected' = present but no recognisable activity. A room listed with several 'cameras' is ONE "
     + "room seen from several angles: its people counts already take the larger view, never the sum.\n"
-    + "'environment' and the timeline's temp_c/humidity come from a room sensor (DHT11, about +-2 C). Mention "
-    + "comfort when it matters (e.g. above ~27 C or humidity above ~65%), and relate it to team activity only "
-    + "cautiously: afternoons are both warmer and the usual post-lunch dip, so one day cannot show cause.\n"
     + (officeMap() ? "Office map (what each camera faces; use it to interpret rooms, e.g. lunch in the Conference room is "
       + `normal):\n${officeMap()}\n` : "") + "\n"
     + `Numbers per room for this period:\n${dumps(stats, { indent: 1 })}\n\n`

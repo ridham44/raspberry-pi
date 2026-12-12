@@ -55,7 +55,7 @@ export class ReportsService implements OnApplicationShutdown {
 export { runNow };
 export * from "./py";
 export { rt, SAMPLE_S, PERIOD, OFFICE, MODEL } from "./runtime";
-export { CATS, category, kitchenTask, loadSamples, envStats, takeSample, tableSample, readSensors, cameras, sampleFile, envFile } from "./samples";
+export { CATS, category, kitchenTask, loadSamples, takeSample, tableSample, cameras, sampleFile } from "./samples";
 export {
   aggregate, tableStats, tableDetail, tableDetailMd, lunchMoments, pct, roomNames, mins, mmss, spans, overlap, cleanItem,
   officeMap, personTable, nextReportTime,

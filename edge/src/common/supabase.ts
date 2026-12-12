@@ -55,3 +55,17 @@ export async function rpc(cfg: { supabase_url: string; anon_key: string; device_
   if (!r.ok) throw new HttpError(r.status, `HTTP ${r.status} ${txt.slice(0, 200)}`);
   return txt && txt !== "null" ? JSON.parse(txt) : null;
 }
+
+/** Binary object (pictures) in the same private bucket. */
+export async function putBytes(name: string, data: Buffer, ctype = "image/jpeg") {
+  await sb("POST", `object/${BUCKET}/${name}`, data, ctype, { "x-upsert": "true" });
+}
+
+export async function getBytes(name: string): Promise<Buffer | null> {
+  try {
+    return await sb("GET", `object/${BUCKET}/${name}`);
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 400 || e.status === 404)) return null;
+    throw e;
+  }
+}

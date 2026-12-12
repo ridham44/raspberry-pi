@@ -19,6 +19,10 @@ VOCABS = {
                 "water bottle", "spoon", "food", "roti", "rice", "fruit", "snack", "phone",
                 "microwave oven", "refrigerator", "stool", "plastic chair", "bucket", "ladder", "electric kettle",
                 "cardboard box", "sink"],
+    # safety notifications (11 Dec, product): smoking and fire on any camera. 'person', 'pen', 'phone' and 'lamp'
+    # are decoys so a pen at the mouth or a bright lamp is not called a cigarette or a flame; the monitor only
+    # alerts on cigarette / fire / smoke.
+    "safety": ["person", "cigarette", "lit cigarette", "pen", "phone", "lighter", "fire", "flame", "smoke", "lamp", "light bulb"],
 }
 
 name = sys.argv[1] if len(sys.argv) > 1 else "lunch"

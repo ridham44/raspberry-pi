@@ -27,31 +27,30 @@
   --series-neutral: #b4b9c4;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b0d12;
-    --panel: #12151c;
-    --subtle: #181c25;
-    --line: #232834;
-    --line-strong: #323949;
-    --fg: #eceef2;
-    --muted: #9aa3b2;
-    --faint: #6b7385;
-    --accent: #5b82ff;
-    --accent-hover: #7896ff;
-    --accent-fg: #ffffff;
-    --good: #3ccb7f;
-    --bad: #f0616d;
-    --warn: #f5a524;
-    --purple: #a983ff;
-    --ring: rgb(91 130 255 / 0.4);
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-md: 0 4px 10px -2px rgb(0 0 0 / 0.4);
-    --shadow-lg: 0 16px 32px -8px rgb(0 0 0 / 0.6);
-    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
-    --series-neutral: #4a5263;
-    color-scheme: dark;
-  }
+/* dark theme: chosen with the theme switch (stored in localStorage, set on <html data-theme> before first paint) */
+:root[data-theme="dark"] {
+  --bg: #0b0d12;
+  --panel: #12151c;
+  --subtle: #181c25;
+  --line: #232834;
+  --line-strong: #323949;
+  --fg: #eceef2;
+  --muted: #9aa3b2;
+  --faint: #6b7385;
+  --accent: #5b82ff;
+  --accent-hover: #7896ff;
+  --accent-fg: #ffffff;
+  --good: #3ccb7f;
+  --bad: #f0616d;
+  --warn: #f5a524;
+  --purple: #a983ff;
+  --ring: rgb(91 130 255 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 4px 10px -2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 32px -8px rgb(0 0 0 / 0.6);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
+  --series-neutral: #4a5263;
+  color-scheme: dark;
 }
 
 @theme inline {

@@ -5,7 +5,7 @@ Does not touch cabin_monitor.py. Every few seconds it reads /api/cabin and sends
   * the live snapshot (people cards, objects now / unique today)      -> live_cabin
   * a person coming into view / leaving, with final attributes        -> visits (source='frame')
   * an object (chair, laptop, tv...) coming into view / leaving       -> object_events
-  * a heartbeat with fps, CPU temperature and the live-video link     -> devices
+  * a heartbeat with fps and the live-video link     -> devices
 
 Settings: ../camera-app/cloud.yaml (same Supabase project and device key), plus optional
   cabin_url, poll_seconds, person_grace_seconds, object_grace_seconds.
@@ -248,7 +248,7 @@ def step(data, t):
     put({"type": "cabin", "in_cabin": data.get("in_cabin", 0), "visitors_today": len(REID.people) if REID else data.get("visitors_today", 0),
          "peak_today": data.get("peak_today", 0), "objects_now": objs.get("current", {}),
          "objects_unique": objs.get("unique_today", {}), "people": cards,
-         "system": {"mode": mgr.get("mode"), "heat": mgr.get("heat"), "temp": mgr.get("temp"),
+         "system": {"mode": mgr.get("mode"), "heat": mgr.get("heat"),
                     "fps": data.get("fps"), "camera_error": data.get("camera_error")}})
 
 
@@ -353,9 +353,7 @@ def check_commands():
 
 
 def heartbeat(data):
-    sysinfo = data.get("system", {}) if data else {}
-    temp = sysinfo.get("cpu_temp") or (data or {}).get("manager", {}).get("temp")
-    hb = {"type": "heartbeat", "fps": (data or {}).get("fps"), "cpu_temp": temp, "source": "cabin-monitor",
+    hb = {"type": "heartbeat", "fps": (data or {}).get("fps"), "cpu_temp": None, "source": "cabin-monitor",
           "error": (data or {}).get("camera_error") if data else "cabin monitor not answering"}
     if VIDEO_FILE:
         try:

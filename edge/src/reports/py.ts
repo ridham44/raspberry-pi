@@ -237,7 +237,7 @@ export function pyDumps(v: unknown, opts: DumpOpts = {}): string {
 const PCT_DICTS = new Set(["posture_pct", "activity_pct", "kitchen_tasks_pct_of_people_seen", "objects_avg",
   "items_seen_pct_of_time", "states_pct", "group_size_pct_of_sitting_time"]);
 const FLOAT_KEYS = new Set(["minutes_observed", "avg_fps", "fps", "people_avg", "room_occupied_pct", "talking_pct",
-  "moments_2plus_standing_pct", "avg_people", "standing_pct", "temp_c", "temp_c_avg", "temp_c_min", "temp_c_max",
+  "moments_2plus_standing_pct", "avg_people", "standing_pct", 
   "food_on_table_pct", "seated_avg", "eating_people_avg", "meal_minutes_median", "computer_work_pct", "conversation_pct"]);
 
 export function reportFloats(path: Path): boolean {

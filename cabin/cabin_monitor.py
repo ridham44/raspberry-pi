@@ -361,6 +361,14 @@ def table_event(ev):
 table_events = deque(maxlen=100)
 TBL.setdefault("rules", {})["store_dir"] = str(BASE / "table_refs")
 TMON = TM.TableMonitor(TBL, table_event) if TBL.get("enabled") else None
+
+# safety notifications (fall, unknown person, smoking, fire): alerts.py, settings in cabin.yaml "alerts:"
+import alerts as AL  # noqa: E402
+try:
+    ALERTS = AL.Alerts(CFG.get("alerts"), BASE, str(CFG.get("camera_name") or "camera"), BASE, log)
+except Exception as e:                                 # never let notifications stop the camera AI
+    log.warning("[--]  notifications NOT available: %s", e)
+    ALERTS = None
 table_cache = {"t": 0.0, "dets": []}   # last table-crop detections (reused between scans)
 yoloe_cache = {"t": 0.0, "dets": [], "model": None, "tried": False}   # open-vocabulary food/plate detector
 YOLOE_RENAME = {"phone": "cell phone", "paper plate": "plate",
@@ -1344,6 +1352,18 @@ def analysis_loop(cam):
                 hand_at_mouth(people[pid], objects_now, now)
                 phone_pose(people[pid], now)
             update_groups(seen, now)
+        if ALERTS is not None:
+            try:
+                for pid in seen:
+                    if people[pid].hits >= SCH.get("confirm_frames", 3):
+                        ALERTS.fall_step(people[pid], frame, now)
+                if seen:                                   # one face check per frame, round robin
+                    q = people[seen[frame_no % len(seen)]]
+                    if q.hits >= SCH.get("confirm_frames", 3):
+                        ALERTS.face_step(q, frame, now)
+                ALERTS.safety_step(frame, seen, now)
+            except Exception as e:
+                log.warning("notifications failed: %s", e)
 
         # heavy per-person models: one person per frame, round robin
         if seen:
@@ -1630,6 +1650,25 @@ def video():
                        + b"\r\n\r\n" + jpg + b"\r\n")
             time.sleep(0.05)
     return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=f")
+
+
+@app.route("/api/alerts")
+def api_alerts():
+    """Notifications (fall, unknown person, smoking, fire) newer than ?since=<unix time>; the edge app polls this."""
+    if ALERTS is None:
+        return jsonify({"alerts": [], "enabled": []})
+    try:
+        since = float(request.args.get("since", 0))
+    except ValueError:
+        since = 0.0
+    return jsonify({"alerts": ALERTS.since(since), "enabled": [k for k, v in ALERTS.on.items() if v]})
+
+
+@app.route("/alerts/<name>")
+def alert_image(name):
+    if ALERTS is None or not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-z_]+-[0-9a-f]{4}\.jpg", name):
+        abort(404)
+    return send_from_directory(ALERTS.dir, name, mimetype="image/jpeg")
 
 
 @app.route("/api/cabin")

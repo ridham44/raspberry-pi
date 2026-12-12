@@ -25,7 +25,7 @@ export class GatewayController {
         snap_age: s.t ? Math.round((now - s.t) * 10) / 10 : null, snap_err: s.err, has_snap: !!c.snapshot };
     });
     head(res, 200, "application/json");
-    res.end(JSON.stringify({ cams: out, max_ai: this.gw.maxAi, mem_free_mb: memAvailableMb(), temp: null }));
+    res.end(JSON.stringify({ cams: out, max_ai: this.gw.maxAi, mem_free_mb: memAvailableMb() }));
   }
 
   @Get("snap/:file")

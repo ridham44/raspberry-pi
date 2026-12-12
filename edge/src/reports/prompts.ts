@@ -25,10 +25,6 @@ then the report in Markdown with these sections:
 ## Room comparison   (ONLY when 2+ rooms have data: a small Markdown table, one row per room, columns: avg people,
    peak, computer work %, conversation %, standing/moving %, then 1-2 sentences on what differs and a likely reason
    from the office map. Compare rooms as teams/spaces, never people.)
-## Temperature and comfort   (ONLY when a room has 'environment' data: how temperature/humidity moved over the
-   period (from the timeline temp_c), whether it was comfortable (roughly 23-26 C and 40-60% humidity), and what
-   'by_temp' shows about team computer work / conversation / standing at each temperature, with its minutes.
-   Say plainly when there are too few minutes per temperature to conclude anything.)
 ## Rhythm over time   (use the 10-minute timeline)
 ## Organisational-behaviour reading
 ## Suggestions for the team   (2-4 bullets)

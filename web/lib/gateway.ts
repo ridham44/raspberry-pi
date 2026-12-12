@@ -6,7 +6,7 @@ export type GwCam = {
   key: string; name: string; device: string; ai: boolean; can_ai: boolean;
   snap_age: number | null; snap_err: string | null; has_snap: boolean;
 };
-export type GwState = { cams: GwCam[]; max_ai: number; mem_free_mb: number; temp: number | null };
+export type GwState = { cams: GwCam[]; max_ai: number; mem_free_mb: number };
 
 /** The Pi's NVR gateway: its public address (from its heartbeat) and its camera / AI state, polled every 5 s. */
 export function useGateway() {

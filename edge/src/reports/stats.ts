@@ -8,7 +8,7 @@ import {
   pySum, readCsvDicts, strSort,
 } from "./py";
 import { OFFICE, SAMPLE_S, loadYaml, pcFile, rt } from "./runtime";
-import { Dict, cameras, envStats } from "./samples";
+import { Dict, cameras } from "./samples";
 
 export function pct(a: number, b: number): number {
   return b ? pyRound(100 * a / b, 1) : 0.0;
@@ -386,7 +386,6 @@ export function lunchMoments(ss: Dict[]): Dict | null {
 
 export function aggregate(samples: Dict[], t0: number, t1: number): Record<string, Dict> {
   const names = roomNames();
-  const env = envStats(t0, t1);
   const rooms = new Map<string, Dict[]>();
   for (const s of samples) getOr(rooms, (names[s.cam] ?? [s.room])[0], () => []).push(s);
   const out: Record<string, Dict> = {};
@@ -414,22 +413,12 @@ export function aggregate(samples: Dict[], t0: number, t1: number): Record<strin
     for (const s of ss) getOr(buckets, pyFloorDiv(s.t - t0, 600), () => []).push(s);        // 10-minute steps
     for (const m of moments) getOr(mb, pyFloorDiv(m.t - t0, 600), () => []).push(m);
     const timeline: Dict[] = [];
-    const byT = new Map<number, Counter<string>>();         // whole degrees C -> team totals in those 10-min steps
-    const er = env[room];
     for (const b of numSort([...buckets.keys()])) {
       const bs = buckets.get(b)!;
       const bo: Dict[] = bs.flatMap((s) => s.p);
       const bc = new Counter<string>(bo.map((p) => p.cat));
       const top = bc.mostCommon(1);
       const bm = pyOr(mb.get(b), [{ n: 0 }]) as { n: number }[];
-      const step = er ? er._steps.get(b) : undefined;
-      if (step && bo.length) {
-        const acc = getOr(byT, pyRound(step[0]), () => new Counter<string>());
-        const mbb = mb.get(b) ?? [];
-        acc.add("obs", bo.length).add("cw", bc.of("computer work")).add("talk", bc.of("conversation"))
-          .add("stand", bo.filter((p) => p.post === "standing").length).add("moments", mbb.length)
-          .add("people", pySum(mbb.map((m) => m.n)));
-      }
       timeline.push({
         from: fmt(t0 + b * 600, "%H:%M"),
         avg_people: pyRound(pySum(bm.map((m) => m.n)) / bm.length, 1),
@@ -437,7 +426,6 @@ export function aggregate(samples: Dict[], t0: number, t1: number): Record<strin
         standing_pct: pct(bo.filter((p) => p.post === "standing").length, bo.length),
         main_activity: top.length ? top[0][0] : "nobody in view",
         activity_pct: fromEntries(bc.mostCommon().map(([k, v]) => [k, pct(v, bo.length)])),
-        ...(step ? { temp_c: step[0], humidity: step[1] } : {}),
       });
     }
     const objs = new Map<string, number>();
@@ -470,19 +458,6 @@ export function aggregate(samples: Dict[], t0: number, t1: number): Record<strin
       timeline_10min: timeline,
       ...(hasTbl ? { tables: tableStats(ss) } : {}),
       ...(lm ? { lunch_moments: lm } : {}),
-      ...(er ? { environment: Object.fromEntries(Object.entries(er).filter(([k]) => k !== "_steps" && k !== "now")) } : {}),
-      // team work at each room temperature (whole degrees): obs = person-observations, the weight for merging days
-      ...(byT.size ? {
-        by_temp: Object.fromEntries(numSort([...byT.keys()]).map((T) => {
-          const a = byT.get(T)!;
-          return [String(T), {
-            minutes: pyRound(a.of("moments") * SAMPLE_S / 60), obs: a.of("obs"),
-            computer_work_pct: pct(a.of("cw"), a.of("obs")), conversation_pct: pct(a.of("talk"), a.of("obs")),
-            standing_pct: pct(a.of("stand"), a.of("obs")),
-            people_avg: a.of("moments") ? pyRound(a.of("people") / a.of("moments"), 1) : 0,
-          }];
-        })),
-      } : {}),
     };
   }
   return out;

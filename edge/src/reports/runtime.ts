@@ -18,7 +18,7 @@ export const MODEL = ENV.OPENROUTER_MODEL || "anthropic/claude-sonnet-5.5";
 export const rt = {
   /** pcedge/reports: samples-*.jsonl, env-*.jsonl, report-*.json, schedule_state.json, watch/ */
   data: DATA,
-  /** pcedge: nvr.yaml, sensors.yaml, office_map.yaml, ai_schedule.yaml, ai_selection.json, slots/ */
+  /** pcedge: nvr.yaml, office_map.yaml, ai_schedule.yaml, ai_selection.json, slots/ */
   pc: PC,
   log: fileLog("ai-reports") as Log,          // console only until ReportsService.start() adds the log file
   putJson, getJson, listPrefix, deleteObjects,
