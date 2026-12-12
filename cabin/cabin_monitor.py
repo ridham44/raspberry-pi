@@ -33,6 +33,7 @@ import psutil
 import yaml
 
 import attributes as A
+import fall_rules as FR
 import table_monitor as TM
 
 T0 = time.time()                       # start-up timing (STARTUP lines in the log)
@@ -606,19 +607,20 @@ def bending(p):
     return 30 <= lean <= 70
 
 
-def posture(p, objs=()):
+def posture(p, objs=(), frame_wh=None):
     x1, y1, x2, y2 = p.box
     w, h = x2 - x1, y2 - y1
     sh = [kp(p, LSHO), kp(p, RSHO)]
     hp = [kp(p, LHIP), kp(p, RHIP)]
     kn = [kp(p, LKNE), kp(p, RKNE)]
     an = [kp(p, LANK), kp(p, RANK)]
-    if all(v is not None for v in sh + hp):        # lying only if the TORSO is horizontal
-        torso = np.mean(sh, 0) - np.mean(hp, 0)
-        if abs(torso[0]) > abs(torso[1]) * 1.2:
-            return "lying"
-    elif w > h * 1.6 and all(v is not None for v in an):   # whole body visible and flat
+    # lying only if the TORSO is horizontal (or the whole flat body is visible), and never for a person cut off
+    # by the frame edge: their hip points are guesses (see fall_rules.py)
+    lie = FR.lying(p.box, p.kps, p.kconf, frame_wh)
+    if lie:
         return "lying"
+    if lie is None:
+        return "upper"
     # facing the camera while seated, the thighs point at the lens and look short (test video: median 0.55
     # of torso length; standing people 0.63-0.71) - knee angle / thigh direction are fooled by this view
     ratios = [np.linalg.norm(kn[i] - hp[i]) / max(1.0, float(np.linalg.norm(hp[i] - sh[i])))
@@ -1299,7 +1301,7 @@ def analysis_loop(cam):
                         p.moving = speed > RULES["still_speed"]
                     if p.moving:
                         p.still_since = now
-                    post = posture(p, objects_now)
+                    post = posture(p, objects_now, (frame.shape[1], frame.shape[0]))
                     if post == "upper":
                         # only head/shoulders visible: someone who stays in one place for a while at a desk is
                         # seated (standing people move); until then keep what we had, or judge by the box shape

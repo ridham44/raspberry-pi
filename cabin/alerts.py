@@ -11,6 +11,7 @@ Each notification is written to CABIN_HOME/alerts/<id>.json + <id>.jpg (a small 
 marked) and served at /api/alerts; the site's edge app uploads them to the cloud for the website.
 Cooldowns stop the same thing being reported again and again.
 """
+import fall_rules as FR
 import json
 import os
 import secrets
@@ -128,14 +129,19 @@ class Alerts:
     def fall_step(self, p, frame, now):
         if not self.on["fall"]:
             return
-        st = p.__dict__.setdefault("_fall", {"upright": None, "down": None, "sent": False})
+        st = p.__dict__.setdefault("_fall", {"upright": None, "box": None, "down": None, "dropped": False, "sent": False})
+        h, w = frame.shape[:2]
         if p.posture in UPRIGHT:
-            st["upright"], st["down"], st["sent"] = now, None, False
+            st["upright"], st["box"], st["down"], st["dropped"], st["sent"] = now, tuple(p.box), None, False, False
         elif p.posture == "lying":
+            if FR.cut_off(p.box, (w, h)):                 # body cut off by the frame edge: cannot judge a fall
+                return
             if st["down"] is None:
                 st["down"] = now
+            # a real fall moves the head down (not just a sideways-looking torso, e.g. slouching in a chair)
+            st["dropped"] = st["dropped"] or FR.head_dropped(st["box"], p.box)
             quick = st["upright"] is not None and st["down"] - st["upright"] <= self.fall_window
-            if quick and not st["sent"] and now - st["down"] >= self.fall_confirm:
+            if quick and st["dropped"] and not st["sent"] and now - st["down"] >= self.fall_confirm:
                 st["sent"] = True
                 self.emit("fall", frame, p.box, f"Person fell down in {self.cam}",
                           f"Person {getattr(p, 'person_no', None) or p.id} has been on the floor for {int(now - st['down'])} s",
