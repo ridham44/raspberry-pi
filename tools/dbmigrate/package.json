@@ -1,0 +1,9 @@
+{
+  "name": "netraiq-dbmigrate",
+  "private": true,
+  "description": "One-off move of the NetraIQ database + files from Supabase to the self-hosted PostgreSQL (DATABASE_URL)",
+  "type": "module",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

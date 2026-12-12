@@ -2,7 +2,7 @@
 create table if not exists commands (
   id          bigint generated always as identity primary key,
   device_id   text not null references devices(id) on delete cascade,
-  kind        text not null check (kind in ('record')),
+  kind        text not null check (kind in ('record', 'ai_select')),
   params      jsonb not null default '{}',
   status      text not null default 'pending' check (status in ('pending','running','done','failed')),
   result      jsonb,
@@ -10,6 +10,9 @@ create table if not exists commands (
   started_at  timestamptz,
   finished_at timestamptz
 );
+-- 'ai_select' (the website's AI on/off switches) was added later; this brings older databases up to date.
+alter table commands drop constraint if exists commands_kind_check;
+alter table commands add constraint commands_kind_check check (kind in ('record', 'ai_select'));
 create index if not exists commands_dev on commands (device_id, created_at desc);
 alter table commands enable row level security;
 drop policy if exists read_commands on commands;

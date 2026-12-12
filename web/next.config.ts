@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 // The backend is the NestJS API (../api). The browser keeps calling /api/... on the website's own address and
 // Next.js forwards it there, so cookies and links stay the same. API_URL is read at BUILD time.
-// On Vercel (no API_URL) the API runs inside the site instead: pages/api/[...path].ts.
+// On Vercel (no API_URL) the API runs inside the site instead: pages/api/[...__nest_route].ts.
 const API_URL = (process.env.API_URL || (process.env.VERCEL ? "" : "http://127.0.0.1:4000")).replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
