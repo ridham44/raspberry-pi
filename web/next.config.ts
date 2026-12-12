@@ -2,13 +2,16 @@ import type { NextConfig } from "next";
 
 // The backend is the NestJS API (../api). The browser keeps calling /api/... on the website's own address and
 // Next.js forwards it there, so cookies and links stay the same. API_URL is read at BUILD time.
-const API_URL = (process.env.API_URL || "http://127.0.0.1:4000").replace(/\/$/, "");
+// On Vercel (no API_URL) the API runs inside the site instead: pages/api/[...path].ts.
+const API_URL = (process.env.API_URL || (process.env.VERCEL ? "" : "http://127.0.0.1:4000")).replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
   // "standalone" = a self-contained server in .next/standalone (used by the Dockerfile)
   output: "standalone",
+  // the Nest packages load at run time from node_modules (they have optional parts that must not be bundled)
+  serverExternalPackages: ["@nestjs/core", "@nestjs/common", "@nestjs/platform-express", "reflect-metadata"],
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }];
+    return API_URL ? [{ source: "/api/:path*", destination: `${API_URL}/api/:path*` }] : [];
   },
   async redirects() {
     return [

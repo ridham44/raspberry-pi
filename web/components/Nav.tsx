@@ -148,7 +148,7 @@ function Footer() {
 
 export default function Nav() {
   const { t } = usePrefs();
-  const path = usePathname();
+  const path = usePathname() ?? "/";
   const [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [path]);
   useEffect(() => {

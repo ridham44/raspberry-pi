@@ -6,14 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "deploy:vercel": "cd ../api && npm run build && cd ../web && node scripts/copy-api.mjs && npx --yes vercel@latest --prod --yes"
   },
   "dependencies": {
+    "@nestjs/common": "^11.1.6",
+    "@nestjs/core": "^11.1.6",
+    "@nestjs/platform-express": "^11.1.6",
     "@supabase/supabase-js": "^2.119.2",
     "next": "15.5.29",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "recharts": "^2.15.4"
+    "recharts": "^2.15.4",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",

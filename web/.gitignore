@@ -44,3 +44,6 @@ next-env.d.ts
 .vercel
 .env*
 !.env.example
+
+# compiled API copied in for the Vercel deploy (scripts/copy-api.mjs)
+/server-api/

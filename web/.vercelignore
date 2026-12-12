@@ -1,0 +1,5 @@
+# Vercel deploy of web/: upload sources + server-api/ (the compiled API), not local builds
+node_modules
+.next
+.env*
+!.env.example
