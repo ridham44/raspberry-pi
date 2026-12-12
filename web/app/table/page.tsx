@@ -134,9 +134,9 @@ export default function LunchPage() {
                   <div key={r.key}>
                     <p className="mb-2 text-sm font-semibold">{r.room}</p>
                     {r.steps.length === 0 ? <p className="text-sm text-muted">{tr("noDataYet")}</p> : (
-                      <div className="overflow-x-auto rounded-xl ring-1 ring-line">
+                      <div className={`scroll-panel overflow-x-auto rounded-xl ring-1 ring-line ${r.steps.length > 12 ? "max-h-[420px] overflow-y-auto" : ""}`}>
                         <table className="w-full text-[13px]">
-                          <thead className="bg-subtle text-left text-muted"><tr>
+                          <thead className="sticky top-0 z-[1] bg-subtle text-left text-muted"><tr>
                             <th className="px-3 py-2 font-medium">{tr("thTime")}</th><th className="px-3 py-2 font-medium">{tr("thPeople")}</th>
                             <th className="px-3 py-2 font-medium">{tr("thEating")}</th><th className="px-3 py-2 font-medium">{tr("thTalking")}</th>
                             <th className="px-3 py-2 font-medium">{tr("thMostly")}</th></tr></thead>

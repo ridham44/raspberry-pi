@@ -72,7 +72,7 @@ export default function NotificationsPage() {
       ) : shown.length === 0 ? (
         <div className="card"><EmptyState icon="checkCircle" title={t("nNone")} description={t("nNoneSub")} /></div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-3 ${shown.length > 9 ? "scroll-panel max-h-[75vh] overflow-y-auto pr-1" : ""}`}>
           {shown.map((a) => {
             const k = KIND[a.kind] ?? KIND.unknown_person;
             const src = img(a);

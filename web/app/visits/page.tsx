@@ -82,7 +82,7 @@ export default function VisitsPage() {
         ) : rows.length === 0 ? (
           <EmptyState icon="door" title={t("vNone")} description={t("vNoneSub")} />
         ) : (
-          <TableWrap minWidth={720}>
+          <TableWrap minWidth={720} maxHeight="max-h-[65vh]">
             <table className="data-table">
               <thead><tr>
                 <th>{t("vVisit")}</th><th>{t("camera")}</th><th>{t("vIn")}</th><th>{t("vOut")}</th><th>{t("vDoors")}</th><th className="r">{t("vTime")}</th><th className="r">{t("vStatus")}</th></tr></thead>

@@ -110,7 +110,7 @@ export default function StaffPage() {
           {list === null ? <div className="space-y-2 px-5 pb-5">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16" />)}</div>
             : list.length === 0 ? <EmptyState icon="userCheck" title={t("sNone")} description={t("sNoneSub")} />
             : (
-              <ul className="grid gap-3 px-5 pb-5 sm:grid-cols-2">
+              <ul className={`grid gap-3 px-5 pb-5 sm:grid-cols-2 ${list.length > 10 ? "scroll-panel max-h-[65vh] overflow-y-auto" : ""}`}>
                 {list.map((s) => (
                   <li key={s.id} className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-line">
                     {/* eslint-disable-next-line @next/next/no-img-element */}

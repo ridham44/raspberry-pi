@@ -164,10 +164,11 @@ function Md({ text }: { text: string }) {
   const flushTable = () => {
     if (!table) return;
     const [head, ...body] = table;
+    const long = body.length > 12;                                       // e.g. "minute by minute": scroll inside, heading stays
     out.push(
-      <div key={out.length} className="overflow-x-auto rounded-xl ring-1 ring-line">
+      <div key={out.length} className={`scroll-panel overflow-x-auto rounded-xl ring-1 ring-line ${long ? "max-h-[420px] overflow-y-auto" : ""}`}>
         <table className="w-full text-[13px]">
-          <thead className="bg-subtle text-left text-muted"><tr>{head.map((c, i) => <th key={i} className="px-3 py-2 font-medium">{inline(c)}</th>)}</tr></thead>
+          <thead className={`bg-subtle text-left text-muted ${long ? "sticky top-0 z-[1]" : ""}`}><tr>{head.map((c, i) => <th key={i} className="px-3 py-2 font-medium">{inline(c)}</th>)}</tr></thead>
           <tbody>{body.map((r, i) => <tr key={i} className="border-t border-line">{r.map((c, j) => <td key={j} className={`px-3 py-2 ${j ? "num" : "font-medium"}`}>{inline(c)}</td>)}</tr>)}</tbody>
         </table>
       </div>);
