@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { SupabaseService, fail } from "../common/supabase.service";
 
 const BUCKET = "ai-reports";
+const INDEX = "alerts/index.json";
+const ALERT_ID = /^\d{8}-\d{6}-[a-z_]+-[0-9a-f]{4}$/;
 
 type Staff = { id: string; name: string; role?: string; photos: string[]; added: string; consent: boolean };
 
@@ -29,7 +31,7 @@ export class AlertsController {
   // GET /api/notifications -> {notifications: [...newest first]}  (?kind=fall|unknown_person|smoking|fire, ?day=YYYY-MM-DD)
   @Get("notifications")
   async list(@Query("kind") kind?: string, @Query("day") day?: string) {
-    let all = await this.readJson<{ id: string; kind: string; at: string }[]>("alerts/index.json", []);
+    let all = await this.readJson<{ id: string; kind: string; at: string }[]>(INDEX, []);
     if (kind) all = all.filter((a) => a.kind === kind);
     if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) all = all.filter((a) => a.id.startsWith(day.replace(/-/g, "")));
     return { notifications: all };
@@ -40,6 +42,54 @@ export class AlertsController {
   async image(@Query("path") p: string, @Res() res: Response) {
     if (!/^alerts\/\d{4}-\d{2}-\d{2}\/\d{8}-\d{6}-[a-z_]+-[0-9a-f]{4}\.jpg$/.test(p ?? "")) fail("bad path", 400);
     await this.sendImage(p, res);
+  }
+
+  // DELETE /api/notifications/<id> -> clears one notification: its record and its snapshot
+  @Delete("notifications/:id")
+  async clearOne(@Param("id") id: string) {
+    if (!ALERT_ID.test(id ?? "")) fail("bad id", 400);
+    const all = await this.readJson<{ id: string }[]>(INDEX, []);
+    await this.removeFiles([id]);
+    await this.writeIndex(all.filter((a) => a.id !== id));
+    return { ok: true };
+  }
+
+  // DELETE /api/notifications (?kind=..., ?day=YYYY-MM-DD) -> clears all notifications (or those of one kind / day),
+  // records and snapshots
+  @Delete("notifications")
+  async clearAll(@Query("kind") kind?: string, @Query("day") day?: string) {
+    const d = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.replace(/-/g, "") : "";
+    const all = await this.readJson<{ id: string; kind: string }[]>(INDEX, []);
+    const hit = (a: { id: string; kind: string }) => (!kind || a.kind === kind) && (!d || a.id.startsWith(d));
+    const gone = all.filter(hit);
+    await this.removeFiles(gone.map((a) => a.id).filter((id) => ALERT_ID.test(id)));
+    if (!kind && !d) {                                     // also anything older than the list (it keeps the newest 500)
+      const { data: days } = await this.sb.admin.storage.from(BUCKET).list("alerts", { limit: 1000 });
+      for (const d of (days ?? []).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.name))) {
+        const { data: files } = await this.sb.admin.storage.from(BUCKET).list(`alerts/${d.name}`, { limit: 1000 });
+        const paths = (files ?? []).map((f) => `alerts/${d.name}/${f.name}`);
+        for (let i = 0; i < paths.length; i += 100) await this.sb.admin.storage.from(BUCKET).remove(paths.slice(i, i + 100));
+      }
+    }
+    await this.writeIndex(all.filter((a) => !hit(a)));
+    return { ok: true, cleared: gone.length };
+  }
+
+  private async removeFiles(ids: string[]) {
+    const paths = ids.flatMap((id) => {
+      const day = `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}`;
+      return [`alerts/${day}/${id}.json`, `alerts/${day}/${id}.jpg`];
+    });
+    for (let i = 0; i < paths.length; i += 100) {
+      const { error } = await this.sb.admin.storage.from(BUCKET).remove(paths.slice(i, i + 100));
+      if (error) fail(error.message);
+    }
+  }
+
+  private async writeIndex(list: unknown[]) {
+    const { error } = await this.sb.admin.storage.from(BUCKET)
+      .upload(INDEX, JSON.stringify(list), { contentType: "application/json", upsert: true, cacheControl: "0" });
+    if (error) fail(error.message);
   }
 
   // ------------------------------------------------------------------ staff (face enrollment)

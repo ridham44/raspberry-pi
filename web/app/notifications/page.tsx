@@ -6,7 +6,8 @@ import Icon from "@/components/ui/Icon";
 import { MetaChip } from "@/components/StatusPill";
 import { EmptyState, Skeleton } from "@/components/ui/Feedback";
 import { usePrefs } from "@/lib/prefs";
-import { KIND, useNotifications, type Kind, type Notice } from "@/lib/notifications";
+import { useToast } from "@/components/ui/Toast";
+import { KIND, snapshotUrl, useNotifications, type Kind, type Notice } from "@/lib/notifications";
 
 const TZ = "Asia/Kolkata";
 const istDay = (ts: number) => new Date(ts * 1000).toLocaleDateString("en-CA", { timeZone: TZ });
@@ -14,7 +15,9 @@ const TONE = { bad: "bg-bad/10 text-bad ring-bad/25", warn: "bg-warn/10 text-war
 
 export default function NotificationsPage() {
   const { t, lang } = usePrefs();
-  const { list, markSeen } = useNotifications();
+  const { list, markSeen, drop } = useNotifications();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<"all" | Kind>("all");
   const [day, setDay] = useState<string>("");
   const [perm, setPerm] = useState<NotificationPermission | "unsupported">("default");
@@ -22,6 +25,15 @@ export default function NotificationsPage() {
 
   useEffect(() => { setPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission); }, []);
   useEffect(() => { if (list) markSeen(); }, [list, markSeen]);
+  // opened from a desktop pop-up: /notifications?open=<id> shows that snapshot
+  useEffect(() => {
+    if (!list) return;
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (!id) return;
+    const a = list.find((x) => x.id === id);
+    if (a) setOpen(a);
+    window.history.replaceState(null, "", "/notifications");
+  }, [list]);
 
   const today = istDay(Date.now() / 1000);
   const shown = useMemo(() => (list ?? []).filter((a) => (kind === "all" || a.kind === kind) && (!day || istDay(a.ts) === day)), [list, kind, day]);
@@ -29,7 +41,27 @@ export default function NotificationsPage() {
   const fmt = (a: Notice) => new Date(a.ts * 1000).toLocaleString(lang === "gu" ? "gu-IN" : "en-IN",
     { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const title = (a: Notice) => t(KIND[a.kind]?.title ?? "nNewToast").replace("{cam}", a.camera);
-  const img = (a: Notice) => a.image ? `/api/notifications/image?path=${encodeURIComponent(a.image)}` : null;
+  const img = snapshotUrl;
+
+  // Clear one: its record and snapshot are deleted on the server
+  const clearOne = async (a: Notice) => {
+    const r = await fetch(`/api/notifications/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+    if (!r.ok) { toast("error", "Error"); return; }
+    drop([a.id]);
+    if (open?.id === a.id) setOpen(null);
+    toast("success", t("nCleared"));
+  };
+  // Clear all: everything matching the current filters (kind / day)
+  const clearAll = async () => {
+    if (!shown.length || !window.confirm(t("nClearAllQ").replace("{n}", String(shown.length)))) return;
+    setBusy(true);
+    const qs = new URLSearchParams({ ...(kind !== "all" ? { kind } : {}), ...(day ? { day } : {}) }).toString();
+    const r = await fetch(`/api/notifications${qs ? `?${qs}` : ""}`, { method: "DELETE" });
+    setBusy(false);
+    if (!r.ok) { toast("error", "Error"); return; }
+    drop(kind === "all" && !day ? "all" : shown.map((a) => a.id));
+    toast("success", t("nCleared"));
+  };
 
   const ask = async () => {
     if (typeof Notification === "undefined") return;
@@ -43,6 +75,7 @@ export default function NotificationsPage() {
           <label className="sr-only" htmlFor="nday">{t("day")}</label>
           <input id="nday" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} className="field num" />
           {day && <Button variant="ghost" onClick={() => setDay("")}>{t("nAll")}</Button>}
+          {shown.length > 0 && <Button variant="outline" icon="trash" loading={busy} onClick={clearAll}>{t("nClearAll")}</Button>}
           {perm !== "unsupported" && (perm === "granted"
             ? <MetaChip><Icon name="check" size={13} />{t("nEnabled")}</MetaChip>
             : perm === "denied" ? <MetaChip tone="bad">{t("nBlocked")}</MetaChip>
@@ -77,7 +110,8 @@ export default function NotificationsPage() {
             const k = KIND[a.kind] ?? KIND.unknown_person;
             const src = img(a);
             return (
-              <button key={a.id} type="button" onClick={() => setOpen(a)} className="card group overflow-hidden text-left transition-shadow hover:shadow-md">
+              <div key={a.id} className="card group relative overflow-hidden transition-shadow hover:shadow-md">
+              <button type="button" onClick={() => setOpen(a)} className="block w-full text-left">
                 <div className="relative aspect-video bg-black">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {src ? <img src={src} alt={title(a)} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
@@ -89,7 +123,11 @@ export default function NotificationsPage() {
                   <p className="text-sm font-semibold leading-snug">{title(a)}</p>
                   <p className="flex items-center gap-1.5 text-xs text-muted"><Icon name="clock" size={12} />{fmt(a)} · {a.camera}</p>
                 </div>
-              </button>);
+              </button>
+              <button type="button" onClick={() => clearOne(a)} aria-label={`${t("nClear")}: ${title(a)}`} title={t("nClear")}
+                className="absolute right-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-panel/90 text-muted ring-1 ring-line backdrop-blur hover:text-bad">
+                <Icon name="trash" size={14} /></button>
+              </div>);
           })}
         </div>
       )}
@@ -101,11 +139,13 @@ export default function NotificationsPage() {
           <div className="card w-full max-w-3xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3 border-b border-line px-5 py-3">
               <h2 className="flex-1 text-[15px] font-semibold">{title(open)}</h2>
+              <Button size="sm" variant="outline" icon="trash" onClick={() => clearOne(open)}>{t("nClear")}</Button>
               <Button size="sm" variant="ghost" icon="x" onClick={() => setOpen(null)} aria-label={t("close")} />
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {img(open) && <img src={img(open)!} alt={title(open)} className="w-full bg-black object-contain" />}
-            <p className="px-5 py-3 text-sm text-muted">{fmt(open)} · {open.camera}{open.detail ? ` · ${open.detail}` : ""}</p>
+            <p className="px-5 py-3 text-sm text-muted">{fmt(open)} · {open.camera}{open.detail ? ` · ${open.detail}` : ""}
+              <span className="block text-xs text-faint">{t("nSnapshot")}</span></p>
           </div>
         </div>
       )}

@@ -19,8 +19,11 @@ export const KIND: Record<Kind, { label: UiKey; title: UiKey; tone: "bad" | "war
 const SEEN_KEY = "netraiq-notif-seen";
 const POPPED_KEY = "netraiq-notif-popped";
 
-type Ctx = { list: Notice[] | null; unread: number; markSeen: () => void; reload: () => void };
-const C = createContext<Ctx>({ list: null, unread: 0, markSeen: () => {}, reload: () => {} });
+/** The snapshot the camera took when the alert fired (never live video). */
+export const snapshotUrl = (a: Notice) => a.image ? `/api/notifications/image?path=${encodeURIComponent(a.image)}` : null;
+
+type Ctx = { list: Notice[] | null; unread: number; markSeen: () => void; reload: () => void; drop: (ids: string[] | "all") => void };
+const C = createContext<Ctx>({ list: null, unread: 0, markSeen: () => {}, reload: () => {}, drop: () => {} });
 
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
   const { t } = usePrefs();
@@ -42,9 +45,11 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
         localStorage.setItem(POPPED_KEY, String(Math.max(...fresh.map((a) => a.ts))));
         if (popped > 0 && typeof Notification !== "undefined" && Notification.permission === "granted") {
           for (const a of fresh.slice(0, 3)) {
+            const snap = snapshotUrl(a);
+            // `image` (the snapshot, shown big in the pop-up) is supported by Chrome/Edge; other browsers ignore it
             const n = new Notification(tRef.current(KIND[a.kind]?.title ?? "nNewToast").replace("{cam}", a.camera), {
-              body: a.detail, tag: a.id, icon: "/netraiq-mark-256.png" });
-            n.onclick = () => { window.focus(); window.location.href = "/notifications"; };
+              body: a.detail, tag: a.id, icon: "/netraiq-mark-256.png", ...(snap ? { image: snap } : {}) } as NotificationOptions);
+            n.onclick = () => { window.focus(); window.location.href = `/notifications?open=${encodeURIComponent(a.id)}`; };
           }
         }
       }
@@ -64,8 +69,13 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     if (top > 0) { localStorage.setItem(SEEN_KEY, String(top)); setSeen(top); }
   }, [list]);
 
+  // after Clear / Clear all: hide them at once (the server already deleted them)
+  const drop = useCallback((ids: string[] | "all") => {
+    setList((l) => ids === "all" ? [] : (l ?? []).filter((a) => !ids.includes(a.id)));
+  }, []);
+
   const unread = (list ?? []).filter((a) => a.ts > seen).length;
-  return <C.Provider value={{ list, unread, markSeen, reload: load }}>{children}</C.Provider>;
+  return <C.Provider value={{ list, unread, markSeen, reload: load, drop }}>{children}</C.Provider>;
 }
 
 export const useNotifications = () => useContext(C);
