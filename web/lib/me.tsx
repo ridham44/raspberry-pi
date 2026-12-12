@@ -15,7 +15,7 @@ const C = createContext<MeInfo | null>(null);
 export function MeProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<MeInfo | null>(null);
   useEffect(() => {
-    if (window.location.pathname === "/login") return;
+    if (window.location.pathname === "/login" || window.location.pathname === "/admin/login") return;
     fetch("/api/me", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setMe).catch(() => {});
   }, []);
   return <C.Provider value={me}>{children}</C.Provider>;

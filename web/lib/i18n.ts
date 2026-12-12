@@ -98,6 +98,18 @@ const en = {
   cNone: "No companies yet", cNoAccess: "Only the super-admin can manage companies.",
   uTitle: "Logins of {name}", uAdd: "Add login", uReset: "Reset password", uResetQ: "New password for {user} (8+ characters):",
   uResetDone: "Password reset", uDisable: "Turn off", uEnable: "Turn on", uOff: "Off", uLastLogin: "Last sign-in", uSaved: "Saved",
+  // admin portal
+  adminPortal: "Admin portal", adminSignInSub: "Manage customer companies and their logins",
+  overview: "Overview", overviewHint: "All companies at a glance",
+  oEyebrow: "Admin portal", oDesc: "Every customer company: logins, cameras and whether their office PC is sending data.",
+  oCompanies: "Companies", oLogins: "Logins", oCamsLive: "Cameras sending data", oPcsOnline: "Office PCs online",
+  oAttention: "Needs attention", oAttentionSub: "Active companies whose cameras sent no data in the last 10 minutes.",
+  oAllGood: "All active companies are sending data.", oOpen: "Manage",
+  cEdit: "Edit", cSave: "Save", cDelete: "Delete", cDeleted: "Company deleted",
+  cDeleteQ: "Delete {name}? Its logins, office PCs, cameras and ALL their data are deleted for good.",
+  cDeleteType: "Type the short name ({slug}) to confirm:", cDeleteWrong: "The short name did not match; nothing was deleted.",
+  uDelete: "Delete", uDeleteQ: "Delete the login {user}? The company and its data stay.", uDeleted: "Login deleted",
+  cLive: "sending",
 };
 
 export type UiKey = keyof typeof en;
@@ -192,6 +204,18 @@ const gu: Record<UiKey, string> = {
   cNone: "હજી કોઈ કંપની નથી", cNoAccess: "ફક્ત સુપર-એડમિન જ કંપનીઓ સંભાળી શકે છે.",
   uTitle: "{name} ના લોગિન", uAdd: "લોગિન ઉમેરો", uReset: "પાસવર્ડ રીસેટ", uResetQ: "{user} માટે નવો પાસવર્ડ (8+ અક્ષર):",
   uResetDone: "પાસવર્ડ રીસેટ થયો", uDisable: "બંધ કરો", uEnable: "ચાલુ કરો", uOff: "બંધ", uLastLogin: "છેલ્લું સાઇન ઇન", uSaved: "સાચવ્યું",
+  // admin portal
+  adminPortal: "એડમિન પોર્ટલ", adminSignInSub: "ગ્રાહક કંપનીઓ અને તેમના લોગિન સંભાળો",
+  overview: "ઝાંખી", overviewHint: "બધી કંપનીઓ એક નજરે",
+  oEyebrow: "એડમિન પોર્ટલ", oDesc: "દરેક ગ્રાહક કંપની: લોગિન, કેમેરા અને તેમનું ઓફિસ PC ડેટા મોકલે છે કે નહીં.",
+  oCompanies: "કંપનીઓ", oLogins: "લોગિન", oCamsLive: "ડેટા મોકલતા કેમેરા", oPcsOnline: "ઓનલાઇન ઓફિસ PC",
+  oAttention: "ધ્યાન આપો", oAttentionSub: "ચાલુ કંપનીઓ જેના કેમેરાએ છેલ્લી 10 મિનિટમાં ડેટા મોકલ્યો નથી.",
+  oAllGood: "બધી ચાલુ કંપનીઓ ડેટા મોકલી રહી છે.", oOpen: "સંભાળો",
+  cEdit: "ફેરફાર", cSave: "સાચવો", cDelete: "કાઢી નાખો", cDeleted: "કંપની કાઢી નાખી",
+  cDeleteQ: "{name} કાઢી નાખવી છે? તેના લોગિન, ઓફિસ PC, કેમેરા અને તેમનો બધો ડેટા કાયમ માટે કાઢી નખાશે.",
+  cDeleteType: "ખાતરી માટે ટૂંકું નામ ({slug}) લખો:", cDeleteWrong: "ટૂંકું નામ મેળ ન ખાધું; કંઈ કાઢ્યું નથી.",
+  uDelete: "કાઢી નાખો", uDeleteQ: "લોગિન {user} કાઢી નાખવું છે? કંપની અને તેનો ડેટા રહેશે.", uDeleted: "લોગિન કાઢી નાખ્યું",
+  cLive: "મોકલે છે",
 };
 
 export const UI: Record<"en" | "gu", Record<UiKey, string>> = { en, gu };

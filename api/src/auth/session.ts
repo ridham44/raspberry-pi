@@ -1,6 +1,6 @@
 // Dashboard login session: a signed cookie "<user>|<expiry ms>|<role>|<company id>|<company slug>|<user id>.<hmac>".
 // The website's page guard (web/lib/auth.ts) reads only "<user>|<expiry>" and checks the same signature, so both
-// accept each other's cookies. Older two-part cookies count as the built-in super-admin (DASHBOARD_USER) only.
+// accept each other's cookies. Older two-part cookies count as the built-in Work24 login (DASHBOARD_USER) only.
 
 export const SESSION_COOKIE = "niq_session";
 export const SESSION_DAYS = 7;
@@ -22,7 +22,7 @@ export async function safeEqual(a: string, b: string, secret: string): Promise<b
 }
 
 export type Role = "superadmin" | "owner" | "admin" | "viewer";
-/** Who is logged in. userId is null for the built-in super-admin from DASHBOARD_USER / DASHBOARD_PASSWORD. */
+/** Who is logged in. userId is null for the built-in logins (SUPERADMIN_USER = Admin portal, DASHBOARD_USER = Work24). */
 export type Session = { user: string; role: Role; companyId: string | null; companySlug: string | null; userId: string | null };
 
 const ROLES: Role[] = ["superadmin", "owner", "admin", "viewer"];
@@ -45,8 +45,8 @@ export async function verifySession(value: string | undefined, secret: string | 
   const exp = Number(expStr), user = unpart(u);
   if (!user || !Number.isFinite(exp) || exp < Date.now()) return null;
   if (!(await safeEqual(sig, await hmac(secret, payload), secret))) return null;
-  if (role === undefined)                      // a cookie from before companies: only the built-in admin keeps it
-    return builtinUser && user === builtinUser ? { user, role: "superadmin", companyId: null, companySlug: null, userId: null } : null;
+  if (role === undefined)                      // a cookie from before companies: only the built-in Work24 login keeps it
+    return builtinUser && user === builtinUser ? { user, role: "owner", companyId: null, companySlug: "work24", userId: null } : null;
   if (!ROLES.includes(role as Role)) return null;
   return { user, role: role as Role, companyId: unpart(cid), companySlug: unpart(slug), userId: unpart(uid) };
 }

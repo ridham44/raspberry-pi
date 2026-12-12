@@ -5,8 +5,10 @@ export const env = {
   anonKey: process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
   serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
   adminPin: process.env.ADMIN_PIN || "",
-  user: process.env.DASHBOARD_USER || "",
+  user: process.env.DASHBOARD_USER || "",                  // Work24's own login (our company's dashboard)
   password: process.env.DASHBOARD_PASSWORD || "",
+  superUser: process.env.SUPERADMIN_USER || "",            // the Admin portal (/admin): companies, no camera data
+  superPassword: process.env.SUPERADMIN_PASSWORD || "",
   authSecret: process.env.AUTH_SECRET || "",
   cookieSecure: process.env.COOKIE_SECURE?.toLowerCase(),
   port: Number(process.env.API_PORT || process.env.PORT || 4000),

@@ -33,14 +33,22 @@ export class AuthGuard implements CanActivate {
     if (!s || !(await this.stillActive(s))) throw new HttpException({ error: "login required" }, 401);
     req.session = s;
     const roles = meta<Role[]>(ROLES);
-    if (roles && !roles.includes(s.role)) throw new HttpException({ error: "You do not have access to this." }, 403);
-    if (s.role !== "superadmin" && s.companySlug !== DATA_COMPANY && !meta<boolean>(ANY_COMPANY))
+    if (roles) {
+      if (!roles.includes(s.role)) throw new HttpException({ error: "You do not have access to this." }, 403);
+      return true;
+    }
+    if (meta<boolean>(ANY_COMPANY)) return true;
+    // camera data: the Admin portal manages companies but never opens their footage or reports
+    if (s.role === "superadmin") throw new HttpException({ error: "The Admin portal does not open camera data.", code: "admin_only" }, 403);
+    if (s.companySlug !== DATA_COMPANY)
       throw new HttpException({ error: "Your company's cameras are not connected yet.", code: "not_connected" }, 403);
     return true;
   }
 
   private async stillActive(s: Session): Promise<boolean> {
-    if (!s.userId) return s.role === "superadmin" && !!env.user && s.user === env.user;   // the built-in admin
+    if (!s.userId)                                                       // the built-in logins from the server settings
+      return (s.role === "superadmin" && !!env.superUser && s.user === env.superUser)
+        || (s.role === "owner" && s.companySlug === DATA_COMPANY && !!env.user && s.user === env.user);
     const c = this.active.get(s.userId);
     if (c && Date.now() - c.at < 60_000) return c.ok;
     const { data, error } = await this.sb.admin.from("app_users")

@@ -2,16 +2,14 @@
 import { useCallback, useEffect, useState } from "react";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
-import Icon from "@/components/ui/Icon";
 import { Card, CardHeader, TableWrap } from "@/components/ui/Card";
 import { EmptyState, Skeleton } from "@/components/ui/Feedback";
 import { useToast } from "@/components/ui/Toast";
 import { usePrefs } from "@/lib/prefs";
 import { ROLE_KEY, useMe, type Role } from "@/lib/me";
 import { ago } from "@/lib/format";
+import { call, type Company } from "@/lib/admin";
 
-type Company = { id: string; slug: string; name: string; status: "active" | "suspended"; created_at: string;
-  users: number; cameras: number; pcs: number; last_seen: string | null };
 type User = { id: string; username: string; role: Role; disabled: boolean; last_login: string | null; created_at: string };
 
 /** 12 readable characters (no 0/O, 1/l), from the browser's secure random generator. */
@@ -20,13 +18,6 @@ function makePassword() {
   return Array.from(crypto.getRandomValues(new Uint32Array(12)), (n) => a[n % a.length]).join("");
 }
 const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 31);
-
-async function call(url: string, method = "GET", body?: unknown) {
-  const r = await fetch(url, { method, cache: "no-store", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error ?? "Error");
-  return j;
-}
 
 export default function CompaniesPage() {
   const { t, lang } = usePrefs();
@@ -41,9 +32,31 @@ export default function CompaniesPage() {
     try { setList((await call("/api/admin/companies")).companies); } catch (e) { toast("error", (e as Error).message); }
   }, [toast]);
   useEffect(() => { if (isSuper) load(); }, [isSuper, load]);
+  useEffect(() => {                                      // from the Overview: /admin/companies?open=<id>
+    const id = new URLSearchParams(window.location.search).get("open");
+    const c = id && list?.find((x) => x.id === id);
+    if (c) { setOpen(c); window.history.replaceState(null, "", "/admin/companies"); }
+  }, [list]);
 
   if (me && !isSuper) return <div className="card"><EmptyState icon="shield" title={t("companies")} description={t("cNoAccess")} /></div>;
 
+  const rename = async (c: Company) => {
+    const name = window.prompt(`${t("cEdit")}: ${t("cName")}`, c.name)?.trim();
+    if (!name || name === c.name) return;
+    try { await call(`/api/admin/companies/${c.id}`, "PATCH", { name }); toast("success", t("uSaved")); load(); }
+    catch (e) { toast("error", (e as Error).message); }
+  };
+  const remove = async (c: Company) => {
+    if (!window.confirm(t("cDeleteQ").replace("{name}", c.name))) return;
+    const typed = window.prompt(t("cDeleteType").replace("{slug}", c.slug))?.trim();
+    if (typed !== c.slug) { if (typed !== undefined) toast("info", t("cDeleteWrong")); return; }
+    try {
+      await call(`/api/admin/companies/${c.id}`, "DELETE", { confirm: typed });
+      toast("success", t("cDeleted"), c.name);
+      if (open?.id === c.id) setOpen(null);
+      load();
+    } catch (e) { toast("error", (e as Error).message); }
+  };
   const setStatus = async (c: Company) => {
     const next = c.status === "active" ? "suspended" : "active";
     if (next === "suspended" && !window.confirm(t("cSuspendQ").replace("{name}", c.name))) return;
@@ -64,7 +77,7 @@ export default function CompaniesPage() {
         {list === null ? <div className="space-y-2 px-5 pb-5">{[0, 1].map((i) => <Skeleton key={i} className="h-10" />)}</div>
           : list.length === 0 ? <EmptyState icon="layers" title={t("cNone")} />
           : (
-            <TableWrap minWidth={820} maxHeight="max-h-[60vh]">
+            <TableWrap minWidth={980} maxHeight="max-h-[60vh]">
               <table className="data-table">
                 <thead><tr>
                   <th>{t("cName")}</th><th>{t("cStatus")}</th><th className="r">{t("cUsers")}</th><th className="r">{t("cCameras")}</th>
@@ -75,12 +88,16 @@ export default function CompaniesPage() {
                       <td><span className="font-medium">{c.name}</span><span className="block text-xs text-muted">{c.slug}</span></td>
                       <td><span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${c.status === "active"
                         ? "bg-good/10 text-good ring-good/25" : "bg-bad/10 text-bad ring-bad/25"}`}>{c.status === "active" ? t("cActive") : t("cSuspended")}</span></td>
-                      <td className="r num">{c.users}</td><td className="r num">{c.cameras}</td><td className="r num">{c.pcs}</td>
+                      <td className="r num">{c.users}</td>
+                      <td className="r num">{c.cameras}{c.cameras ? <span className="block text-xs text-muted">{c.cameras_live} {t("cLive")}</span> : null}</td>
+                      <td className="r num">{c.pcs}{c.pcs ? <span className="block text-xs text-muted">{c.pcs_online} {t("online")}</span> : null}</td>
                       <td className="text-muted">{c.last_seen ? ago(c.last_seen, Date.now()) : t("cNever")}</td>
                       <td className="text-muted">{date(c.created_at)}</td>
                       <td className="r whitespace-nowrap">
                         <Button size="sm" variant="ghost" icon="users" onClick={() => setOpen(c)}>{t("cUsers")}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => rename(c)}>{t("cEdit")}</Button>
                         {c.slug !== "work24" && <Button size="sm" variant="ghost" onClick={() => setStatus(c)}>{c.status === "active" ? t("cSuspend") : t("cActivate")}</Button>}
+                        {c.slug !== "work24" && <Button size="sm" variant="ghost" icon="trash" onClick={() => remove(c)} aria-label={`${t("cDelete")} ${c.name}`} className="text-bad" />}
                       </td>
                     </tr>))}
                 </tbody>
@@ -174,6 +191,11 @@ function Logins({ company, onClose }: { company: Company; onClose: () => void })
     try { await call(`/api/admin/users/${u.id}`, "PATCH", body); toast("success", done); load(); }
     catch (e) { toast("error", (e as Error).message); }
   };
+  const removeUser = async (u: User) => {
+    if (!window.confirm(t("uDeleteQ").replace("{user}", u.username))) return;
+    try { await call(`/api/admin/users/${u.id}`, "DELETE"); toast("success", t("uDeleted"), u.username); load(); }
+    catch (e) { toast("error", (e as Error).message); }
+  };
   const reset = (u: User) => {
     const p = window.prompt(t("uResetQ").replace("{user}", u.username), makePassword());
     if (p) patch(u, { password: p }, `${t("uResetDone")}: ${u.username} · ${p}`);
@@ -200,6 +222,7 @@ function Logins({ company, onClose }: { company: Company; onClose: () => void })
                   <td className="r whitespace-nowrap">
                     <Button size="sm" variant="ghost" onClick={() => reset(u)}>{t("uReset")}</Button>
                     <Button size="sm" variant="ghost" onClick={() => patch(u, { disabled: !u.disabled }, t("uSaved"))}>{u.disabled ? t("uEnable") : t("uDisable")}</Button>
+                    <Button size="sm" variant="ghost" icon="trash" onClick={() => removeUser(u)} aria-label={`${t("uDelete")} ${u.username}`} className="text-bad" />
                   </td>
                 </tr>))}
             </tbody>

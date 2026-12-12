@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from "@nestjs/common";
 import { Roles } from "../auth/auth.guard";
 import { SupabaseService, fail } from "../common/supabase.service";
 
@@ -24,7 +24,8 @@ const str = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 export class AdminController {
   constructor(private readonly sb: SupabaseService) {}
 
-  // GET /api/admin/companies -> every company with its users, cameras, PCs and last data
+  // GET /api/admin/companies -> every company with its logins, cameras (and how many sent data in the last
+  // 10 minutes), PCs (and how many are online: seen in the last 3 minutes) and last data
   @Get("companies")
   async companies() {
     const db = this.sb.admin;
@@ -32,16 +33,20 @@ export class AdminController {
       db.from("companies").select("id, slug, name, status, created_at").order("created_at"),
       db.from("app_users").select("company_id"),
       db.from("devices").select("company_id, last_seen"),
-      db.from("company_pcs").select("company_id, revoked_at"),
+      db.from("company_pcs").select("company_id, revoked_at, last_seen"),
     ]);
     if (co.error) dbFail(co.error);
+    const now = Date.now(), within = (t: string | null | undefined, min: number) => !!t && now - new Date(t).getTime() < min * 60e3;
     const count = <T extends { company_id: string | null }>(rows: T[] | null, id: string, keep: (r: T) => boolean = () => true) =>
       (rows ?? []).filter((r) => r.company_id === id && keep(r)).length;
     return {
       companies: (co.data ?? []).map((c) => {
         const seen = (dev.data ?? []).filter((d) => d.company_id === c.id && d.last_seen).map((d) => d.last_seen as string).sort();
         return { ...c, users: count(us.data, c.id), cameras: count(dev.data, c.id),
-          pcs: count(pcs.data, c.id, (p) => !p.revoked_at), last_seen: seen.at(-1) ?? null };
+          cameras_live: count(dev.data, c.id, (d) => within(d.last_seen, 10)),
+          pcs: count(pcs.data, c.id, (p) => !p.revoked_at),
+          pcs_online: count(pcs.data, c.id, (p) => !p.revoked_at && within(p.last_seen, 3)),
+          last_seen: seen.at(-1) ?? null };
       }),
     };
   }
@@ -76,6 +81,20 @@ export class AdminController {
     if (!cur) fail("not found", 404);
     if (cur.slug === "work24" && patch.status === "suspended") fail("Work24 (our own company) cannot be suspended.", 400);
     const { error } = await this.sb.admin.from("companies").update(patch).eq("id", id);
+    if (error) dbFail(error);
+    return { ok: true };
+  }
+
+  // DELETE /api/admin/companies/<id> {confirm: "<short name>"} -> deletes the company with its logins, PCs,
+  // cameras and all their data. Needs the short name typed again; Work24 can never be deleted.
+  @Delete("companies/:id")
+  async remove(@Param("id") id: string, @Body() b: Record<string, unknown>) {
+    if (!UUID.test(id)) fail("bad id", 400);
+    const { data: cur } = await this.sb.admin.from("companies").select("slug").eq("id", id).maybeSingle();
+    if (!cur) fail("not found", 404);
+    if (cur.slug === "work24") fail("Work24 (our own company) cannot be deleted.", 400);
+    if (str(b?.confirm, 31) !== cur.slug) fail("Type the company's short name to confirm.", 400);
+    const { error } = await this.sb.admin.from("companies").delete().eq("id", id);
     if (error) dbFail(error);
     return { ok: true };
   }
@@ -124,6 +143,18 @@ export class AdminController {
       const { error } = await this.sb.admin.from("app_users").update(patch).eq("id", id);
       if (error) dbFail(error);
     }
+    return { ok: true };
+  }
+
+  // DELETE /api/admin/users/<id> -> removes a company login (the company and its data stay)
+  @Delete("users/:id")
+  async removeUser(@Param("id") id: string) {
+    if (!UUID.test(id)) fail("bad id", 400);
+    const { data: u } = await this.sb.admin.from("app_users").select("role").eq("id", id).maybeSingle();
+    if (!u) fail("not found", 404);
+    if (u.role === "superadmin") fail("Super-admin logins are not changed here.", 400);
+    const { error } = await this.sb.admin.from("app_users").delete().eq("id", id);
+    if (error) dbFail(error);
     return { ok: true };
   }
 }

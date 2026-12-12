@@ -58,7 +58,8 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
 
   useEffect(() => {
     setSeen(Number(localStorage.getItem(SEEN_KEY) ?? 0));
-    if (window.location.pathname === "/login") return;
+    const p = window.location.pathname;
+    if (p === "/login" || p === "/admin" || p.startsWith("/admin/")) return;    // no camera data in the Admin portal
     load();
     const i = setInterval(load, 15_000);
     return () => clearInterval(i);

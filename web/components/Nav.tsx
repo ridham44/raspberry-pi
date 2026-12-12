@@ -24,7 +24,6 @@ const groups: { title: UiKey; links: NavLink[] }[] = [
   ] },
   { title: "navManage", links: [
     { href: "/staff", label: "staff", hint: "staffHint", icon: "userCheck", data: true },
-    { href: "/companies", label: "companies", hint: "companiesHint", icon: "layers", superadmin: true },
     { href: "/account", label: "account", hint: "accountHint", icon: "user" },
   ] },
 ];
@@ -86,13 +85,13 @@ function PrefSwitches() {
   );
 }
 
-function LogoutButton() {
+function LogoutButton({ to = "/login" }: { to?: string }) {
   const { t } = usePrefs();
   const [busy, setBusy] = useState(false);
   const out = async () => {
     setBusy(true);
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
-    window.location.href = "/login";
+    window.location.href = to;
   };
   return (
     <button type="button" onClick={out} disabled={busy}
@@ -181,7 +180,8 @@ export default function Nav() {
     return () => window.removeEventListener("keydown", k);
   }, [open]);
   const page = allLinks.find((l) => l.href === path);
-  if (path === "/login") return null;
+  if (path === "/login" || path === "/admin/login") return null;
+  if (path === "/admin" || path.startsWith("/admin/")) return <AdminNav path={path} />;
 
   return (
     <>
@@ -219,6 +219,65 @@ export default function Nav() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ the Admin portal (/admin): its own menu
+const adminLinks: NavLink[] = [
+  { href: "/admin", label: "overview", hint: "overviewHint", icon: "chart" },
+  { href: "/admin/companies", label: "companies", hint: "companiesHint", icon: "layers" },
+];
+
+function AdminNav({ path }: { path: string }) {
+  const { t } = usePrefs();
+  const me = useMe();
+  const links = (
+    <nav className="space-y-0.5" aria-label="Admin">
+      {adminLinks.map((l) => {
+        const on = path === l.href;
+        return (
+          <Link key={l.href} href={l.href} aria-current={on ? "page" : undefined} title={t(l.hint)}
+            className={`flex items-center gap-3 rounded-[10px] px-3 py-2 text-sm font-medium transition-colors ${
+              on ? "bg-accent/10 text-accent" : "text-muted hover:bg-subtle hover:text-fg"}`}>
+            <Icon name={l.icon} size={17} className={on ? "text-accent" : "text-faint"} />{t(l.label)}
+          </Link>);
+      })}
+    </nav>);
+  const who = me && (
+    <div className="flex items-center gap-2.5 rounded-xl border border-line p-3">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/10 text-accent"><Icon name="shield" size={15} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium">{me.username}</span>
+        <span className="block truncate text-xs text-muted">{t("roleSuperadmin")}</span>
+      </span>
+    </div>);
+  return (
+    <>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-panel lg:flex">
+        <div className="px-5 pt-5 pb-6">
+          <Link href="/admin" className="flex items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/netraiq-mark.png" alt="NetraIQ" className="h-9 w-auto shrink-0" />
+            <span className="leading-tight">
+              <span className="block text-[15px] font-semibold tracking-tight">NetraIQ</span>
+              <span className="block text-[11px] text-muted">{t("adminPortal")}</span>
+            </span>
+          </Link>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3">{links}</div>
+        <div className="space-y-2 border-t border-line p-3"><PrefSwitches />{who}<LogoutButton to="/admin/login" /></div>
+      </aside>
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-panel/90 px-4 backdrop-blur lg:hidden">
+        <span className="text-[15px] font-semibold">{t("adminPortal")}</span>
+        <span className="ml-auto flex gap-1">
+          {adminLinks.map((l) => (
+            <Link key={l.href} href={l.href} className={`rounded-lg px-2.5 py-1.5 text-sm ${path === l.href ? "bg-accent/10 text-accent" : "text-muted"}`}>{t(l.label)}</Link>))}
+          <button type="button" aria-label={t("logout")} title={t("logout")} className="grid w-9 place-items-center rounded-lg text-muted hover:text-fg"
+            onClick={async () => { await fetch("/api/logout", { method: "POST" }).catch(() => {}); window.location.href = "/admin/login"; }}>
+            <Icon name="logout" size={17} /></button>
+        </span>
+      </header>
     </>
   );
 }

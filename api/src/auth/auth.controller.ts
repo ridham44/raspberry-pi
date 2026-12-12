@@ -20,19 +20,27 @@ type LoginRow = { user_id: string; username: string; role: Role; company_id: str
 export class AuthController {
   constructor(private readonly sb: SupabaseService) {}
 
-  // POST /api/login {"username", "password"} -> sets the session cookie.
-  // The built-in super-admin (DASHBOARD_USER / DASHBOARD_PASSWORD) first, then the company logins in the database.
+  // POST /api/login {"username", "password", "portal"?: "admin"} -> sets the session cookie. Checked in this order:
+  //   SUPERADMIN_USER / SUPERADMIN_PASSWORD  -> the Admin portal (companies; no camera data)
+  //   DASHBOARD_USER / DASHBOARD_PASSWORD    -> Work24's own login (our cameras)
+  //   company logins in the database (check_login, bcrypt)
+  // The Admin portal's login page sends portal "admin" and accepts only the Admin portal login.
   @Public()
   @Post("login")
   @HttpCode(200)
-  async login(@Body() body: { username?: unknown; password?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { user: U, password: P, authSecret: S } = env;
+  async login(@Body() body: { username?: unknown; password?: unknown; portal?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const { user: U, password: P, superUser: SU, superPassword: SP, authSecret: S } = env;
     if (!S) fail("Login is not configured on the server.", 500);
     const user = String(body?.username ?? "").trim(), pass = String(body?.password ?? "");
+    const match = async (u: string, p: string) => !!u && !!p && (await safeEqual(user, u, S!)) && (await safeEqual(pass, p, S!));
     let session: Session | null = null;
-    if (U && P && (await safeEqual(user, U, S)) && (await safeEqual(pass, P, S)))
-      session = { user: U, role: "superadmin", companyId: null, companySlug: null, userId: null };
-    else if (user && pass && user.length <= 40 && pass.length <= 200) {
+    if (await match(SU, SP))
+      session = { user: SU, role: "superadmin", companyId: null, companySlug: null, userId: null };
+    else if (body?.portal === "admin") session = null;                  // the Admin portal takes no other login
+    else if (await match(U, P)) {
+      const { data } = await this.sb.admin.from("companies").select("id").eq("slug", "work24").maybeSingle();
+      session = { user: U, role: "owner", companyId: data?.id ?? null, companySlug: "work24", userId: null };
+    } else if (user && pass && user.length <= 40 && pass.length <= 200) {
       const { data, error } = await this.sb.admin.rpc("check_login", { p_username: user, p_password: pass });
       if (error) fail("Login is not available right now. Please try again in a minute.", 503);
       const row = (data as LoginRow[] | null)?.[0];
@@ -52,11 +60,12 @@ export class AuthController {
   @Get("me")
   async me(@Me() s: Session) {
     let company: { id: string; slug: string; name: string } | null = null;
-    if (s.companyId) {
-      const { data } = await this.sb.admin.from("companies").select("id, slug, name").eq("id", s.companyId).maybeSingle();
-      company = data ?? null;
+    if (s.companyId || s.companySlug) {
+      const q = this.sb.admin.from("companies").select("id, slug, name");
+      const { data } = await (s.companyId ? q.eq("id", s.companyId) : q.eq("slug", s.companySlug!)).maybeSingle();
+      company = data ?? (s.companySlug === "work24" ? { id: "", slug: "work24", name: "Work24" } : null);
     }
-    return { username: s.user, role: s.role, builtin: !s.userId, company, connected: s.role === "superadmin" || s.companySlug === "work24" };
+    return { username: s.user, role: s.role, builtin: !s.userId, company, connected: s.role !== "superadmin" && s.companySlug === "work24" };
   }
 
   // POST /api/me/password {"current", "next"} -> changes the logged-in user's own password
@@ -64,7 +73,7 @@ export class AuthController {
   @Post("me/password")
   @HttpCode(200)
   async password(@Me() s: Session, @Body() b: { current?: unknown; next?: unknown }) {
-    if (!s.userId) fail("The built-in admin password is set on the server (DASHBOARD_PASSWORD), not here.", 400);
+    if (!s.userId) fail("This login's password is set in the server settings, not here.", 400);
     const current = String(b?.current ?? ""), next = String(b?.next ?? "");
     if (next.length < 8 || next.length > 200) fail("The new password must be at least 8 characters.", 400);
     const { data } = await this.sb.admin.rpc("check_login", { p_username: s.user, p_password: current });

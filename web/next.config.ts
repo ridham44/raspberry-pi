@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
       { source: "/live-pi", destination: "/live", permanent: true },
       { source: "/heatmap", destination: "/", permanent: true },
       { source: "/history", destination: "/", permanent: true },
+      { source: "/companies", destination: "/admin/companies", permanent: false },
     ];
   },
 };
