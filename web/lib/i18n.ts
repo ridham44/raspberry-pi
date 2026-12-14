@@ -107,6 +107,10 @@ const en = {
   uEmailQ: "E-mail for {user} (empty = none):", uMustChange: "must change password", uAddEmail: "add e-mail", optional: "optional",
   aFirstTitle: "Choose your own password", aFirstSub: "This is your first sign-in (or your password was reset). Enter the temporary password you received, then choose a new one.",
   aTemp: "Temporary password",
+  pcTitle: "Office PCs of {name}", pcAdd: "New PC token", pcNamePh: "PC name, e.g. Head office PC", pcNone: "No office PC has signed in yet. Create a PC token and put it into that PC's setup.",
+  pcTokenOnce: "Copy this now: the token is shown only once and stored only as a hash. Put both lines into the office PC's cloud settings.",
+  pcCopy: "Copy", pcCopied: "Copied", pcRevoke: "Revoke", pcRevoked: "PC token revoked", pcRevokedTag: "Revoked",
+  pcRevokeQ: "Revoke the token of {name}? That PC can no longer send data (its data stays).",
   // admin portal
   adminPortal: "Admin portal", adminSignInSub: "Manage customer companies and their logins",
   overview: "Overview", overviewHint: "All companies at a glance",
@@ -222,6 +226,10 @@ const gu: Record<UiKey, string> = {
   uEmailQ: "{user} માટે ઈ-મેઇલ (ખાલી = નહીં):", uMustChange: "પાસવર્ડ બદલવો જરૂરી", uAddEmail: "ઈ-મેઇલ ઉમેરો", optional: "વૈકલ્પિક",
   aFirstTitle: "તમારો પોતાનો પાસવર્ડ પસંદ કરો", aFirstSub: "આ તમારું પહેલું સાઇન-ઇન છે (અથવા પાસવર્ડ રીસેટ થયો છે). મળેલો કામચલાઉ પાસવર્ડ લખો, પછી નવો પસંદ કરો.",
   aTemp: "કામચલાઉ પાસવર્ડ",
+  pcTitle: "{name} ના ઓફિસ PC", pcAdd: "નવો PC ટોકન", pcNamePh: "PC નું નામ, દા.ત. હેડ ઓફિસ PC", pcNone: "હજી કોઈ ઓફિસ PC સાઇન ઇન થયું નથી. PC ટોકન બનાવી તે PC ના સેટઅપમાં મૂકો.",
+  pcTokenOnce: "આ હમણાં જ કૉપિ કરો: ટોકન ફક્ત એક જ વાર દેખાય છે અને માત્ર હેશ તરીકે સંગ્રહાય છે. બંને લીટી ઓફિસ PC ના ક્લાઉડ સેટિંગમાં મૂકો.",
+  pcCopy: "કૉપિ", pcCopied: "કૉપિ થયું", pcRevoke: "રદ કરો", pcRevoked: "PC ટોકન રદ થયો", pcRevokedTag: "રદ",
+  pcRevokeQ: "{name} નો ટોકન રદ કરવો છે? તે PC હવે ડેટા મોકલી શકશે નહીં (ડેટા સચવાશે).",
   // admin portal
   adminPortal: "એડમિન પોર્ટલ", adminSignInSub: "ગ્રાહક કંપનીઓ અને તેમના લોગિન સંભાળો",
   overview: "ઝાંખી", overviewHint: "બધી કંપનીઓ એક નજરે",

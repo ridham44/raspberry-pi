@@ -44,12 +44,18 @@ export async function deleteObjects(names: string[]) {
 }
 
 /** Device RPC (rest/v1/rpc/<name>) authenticated with the device id + key, as the Pi / gateway always did. */
-export async function rpc(cfg: { supabase_url: string; anon_key: string; device_id: string; device_key: string },
+export async function rpc(cfg: { supabase_url: string; anon_key: string; device_id: string; device_key: string;
+                                 api_url?: string; pc_token?: string; device_name?: string },
                           name: string, args: Record<string, unknown> = {}) {
-  const r = await fetch(cfg.supabase_url.replace(/\/$/, "") + `/rest/v1/rpc/${name}`, {
+  // with api_url + pc_token (the company's PC token) the call goes through the website's API, filed under that
+  // company, and this PC needs no database key; otherwise the direct call with the device key
+  const viaApi = !!cfg.api_url && !!cfg.pc_token;
+  const r = await fetch(viaApi ? `${cfg.api_url!.replace(/\/$/, "")}/api/pc/rpc/${name}` : cfg.supabase_url.replace(/\/$/, "") + `/rest/v1/rpc/${name}`, {
     method: "POST", signal: AbortSignal.timeout(10_000),
-    headers: { apikey: cfg.anon_key, "Content-Type": "application/json" },
-    body: JSON.stringify({ p_device: cfg.device_id, p_key: cfg.device_key, ...args }),
+    headers: viaApi ? { Authorization: `Bearer ${cfg.pc_token}`, "Content-Type": "application/json" }
+      : { apikey: cfg.anon_key, "Content-Type": "application/json" },
+    body: JSON.stringify(viaApi ? { device: cfg.device_id, name: cfg.device_name, args }
+      : { p_device: cfg.device_id, p_key: cfg.device_key, ...args }),
   });
   const txt = await r.text();
   if (!r.ok) throw new HttpError(r.status, `HTTP ${r.status} ${txt.slice(0, 200)}`);

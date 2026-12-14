@@ -109,6 +109,7 @@ export default function CompaniesPage() {
       </Card>
 
       {open && <Logins company={open} onMade={setMade} onClose={() => { setOpen(null); load(); }} />}
+      {open && <Pcs company={open} />}
     </div>
   );
 }
@@ -210,6 +211,69 @@ function EditCompany({ company, onClose }: { company: Company; onClose: (saved: 
           <Button type="submit" icon="check" loading={busy}>{t("cSave")}</Button>
           <Button type="button" variant="ghost" onClick={() => onClose(false)}>{t("close")}</Button>
         </div>
+      </form>
+    </Card>);
+}
+
+type Pc = { id: string; name: string; created_at: string; last_seen: string | null; revoked_at: string | null; cameras: number };
+
+/** Office PCs of a company: each has a PC token (shown once). The PC signs in with it and everything it sends is
+ *  filed under this company. */
+function Pcs({ company }: { company: Company }) {
+  const { t } = usePrefs();
+  const toast = useToast();
+  const [pcs, setPcs] = useState<Pc[] | null>(null);
+  const [name, setName] = useState(""), [busy, setBusy] = useState(false);
+  const [token, setToken] = useState<{ name: string; token: string } | null>(null);
+  const load = useCallback(async () => {
+    try { setPcs((await call(`/api/admin/companies/${company.id}/pcs`)).pcs); } catch (e) { toast("error", (e as Error).message); }
+  }, [company.id, toast]);
+  useEffect(() => { setToken(null); load(); }, [load]);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true);
+    try {
+      const r = await call(`/api/admin/companies/${company.id}/pcs`, "POST", { name });
+      setToken({ name: name || "Office PC", token: r.token }); setName(""); load();
+    } catch (err) { toast("error", (err as Error).message); }
+    setBusy(false);
+  };
+  const revoke = async (p: Pc) => {
+    if (!window.confirm(t("pcRevokeQ").replace("{name}", p.name))) return;
+    try { await call(`/api/admin/pcs/${p.id}`, "DELETE"); toast("success", t("pcRevoked"), p.name); load(); }
+    catch (e) { toast("error", (e as Error).message); }
+  };
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const snippet = token ? `api_url: ${origin}\npc_token: ${token.token}` : "";
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader title={t("pcTitle").replace("{name}", company.name)} icon="camera" count={pcs?.filter((p) => !p.revoked_at).length || undefined} />
+      {token && (
+        <div className="space-y-2 border-b border-line px-5 pb-4 text-sm">
+          <p className="flex items-start gap-2 text-warn"><Icon name="info" size={16} className="mt-0.5 shrink-0" />{t("pcTokenOnce")}</p>
+          <pre className="select-all overflow-x-auto rounded-xl bg-subtle p-3 font-mono text-[12px]">{snippet}</pre>
+          <Button size="sm" variant="outline" icon="check" onClick={() => { navigator.clipboard?.writeText(snippet); toast("success", t("pcCopied")); }}>{t("pcCopy")}</Button>
+        </div>)}
+      {pcs === null ? <div className="px-5 pb-5"><Skeleton className="h-10" /></div> : pcs.length === 0 ? <p className="px-5 pb-4 text-sm text-muted">{t("pcNone")}</p> : (
+        <TableWrap minWidth={640} maxHeight="max-h-[40vh]">
+          <table className="data-table">
+            <thead><tr><th>{t("cName")}</th><th className="r">{t("cCameras")}</th><th>{t("cLastData")}</th><th>{t("cStatus")}</th><th className="r" /></tr></thead>
+            <tbody>
+              {pcs.map((p) => (
+                <tr key={p.id}>
+                  <td className="font-medium">{p.name}</td>
+                  <td className="r num">{p.cameras}</td>
+                  <td className="text-muted">{p.last_seen ? ago(p.last_seen, Date.now()) : t("cNever")}</td>
+                  <td className={p.revoked_at ? "text-bad" : "text-good"}>{p.revoked_at ? t("pcRevokedTag") : t("cActive")}</td>
+                  <td className="r">{!p.revoked_at && <Button size="sm" variant="ghost" icon="trash" onClick={() => revoke(p)} aria-label={`${t("pcRevoke")} ${p.name}`} className="text-bad" />}</td>
+                </tr>))}
+            </tbody>
+          </table>
+        </TableWrap>)}
+      <form onSubmit={add} className="grid gap-3 border-t border-line p-5 sm:grid-cols-[1fr_auto]">
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t("pcNamePh")} aria-label={t("cName")} className="field" autoComplete="off" />
+        <Button type="submit" icon="check" loading={busy}>{t("pcAdd")}</Button>
       </form>
     </Card>);
 }

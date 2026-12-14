@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { Roles, forgetUser } from "../auth/auth.guard";
 import { env } from "../common/config";
 import { MailService, type MailResult } from "../common/mail.service";
 import { SupabaseService, fail } from "../common/supabase.service";
+import { hashToken } from "../pc/pc.controller";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,30}$/;
@@ -157,6 +159,42 @@ export class AdminController {
     if (cur.slug === "work24") fail("Work24 (our own company) cannot be deleted.", 400);
     if (str(b?.confirm, 31) !== cur.slug) fail("Type the company's short name to confirm.", 400);
     const { error } = await this.sb.admin.from("companies").delete().eq("id", id);
+    if (error) dbFail(error);
+    return { ok: true };
+  }
+
+  // GET /api/admin/companies/<id>/pcs -> the company's office PCs (never their tokens)
+  @Get("companies/:id/pcs")
+  async pcs(@Param("id") id: string) {
+    if (!UUID.test(id)) fail("bad id", 400);
+    const [pcs, dev] = await Promise.all([
+      this.sb.admin.from("company_pcs").select("id, name, created_at, last_seen, revoked_at").eq("company_id", id).order("created_at"),
+      this.sb.admin.from("devices").select("pc_id").eq("company_id", id),
+    ]);
+    if (pcs.error) dbFail(pcs.error);
+    return { pcs: (pcs.data ?? []).map((p) => ({ ...p, cameras: (dev.data ?? []).filter((d) => d.pc_id === p.id).length })) };
+  }
+
+  // POST /api/admin/companies/<id>/pcs {name} -> a new PC token. It is returned ONCE here and stored only as a hash:
+  // put it into the office PC's setup (cloud.yaml: api_url + pc_token). Everything that PC sends belongs to this company.
+  @Post("companies/:id/pcs")
+  @HttpCode(200)
+  async addPc(@Param("id") id: string, @Body() b: Record<string, unknown>) {
+    if (!UUID.test(id)) fail("bad id", 400);
+    const name = str(b?.name, 60) || "Office PC";
+    const { data: co } = await this.sb.admin.from("companies").select("id").eq("id", id).maybeSingle();
+    if (!co) fail("not found", 404);
+    const token = `npc_${randomBytes(24).toString("hex")}`;
+    const { error } = await this.sb.admin.from("company_pcs").insert({ company_id: id, name, token_hash: hashToken(token) });
+    if (error) dbFail(error);
+    return { ok: true, token };
+  }
+
+  // DELETE /api/admin/pcs/<id> -> revokes the PC token: that PC can no longer send data (its data stays)
+  @Delete("pcs/:id")
+  async revokePc(@Param("id") id: string) {
+    if (!UUID.test(id)) fail("bad id", 400);
+    const { error } = await this.sb.admin.from("company_pcs").update({ revoked_at: new Date().toISOString() }).eq("id", id).is("revoked_at", null);
     if (error) dbFail(error);
     return { ok: true };
   }

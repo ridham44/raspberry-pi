@@ -31,7 +31,11 @@ log = logging.getLogger()
 HERE = Path(os.environ.get("CABIN_HOME") or Path(__file__).resolve().parent)   # CABIN_HOME = 2nd camera instance folder
 CFG_PATH = Path(os.environ.get("CLOUD_CFG") or HERE.parent / "camera-app" / "cloud.yaml")
 CFG = yaml.safe_load(CFG_PATH.read_text())
-RPC = CFG["supabase_url"].rstrip("/") + "/rest/v1/rpc/ingest"
+# Two ways to reach the database. With api_url + pc_token in cloud.yaml (the company's PC token from the Admin
+# portal) everything goes through the website's API, which files it under that company: no database key on this PC.
+# Without them the old direct Supabase call with the device key is used.
+API = (CFG.get("api_url") or "").rstrip("/")
+PC_TOKEN = CFG.get("pc_token") or ""
 CABIN_URL = CFG.get("cabin_url", "http://localhost:8001/api/cabin")
 POLL = float(CFG.get("poll_seconds", 3))
 PERSON_GRACE = float(CFG.get("person_grace_seconds", 20))   # = Cabin Monitor reid_seconds: same person if back sooner
@@ -70,12 +74,23 @@ if PENDING.exists():
             pass
 
 
-def send(msg):
-    body = json.dumps({"p_device": CFG["device_id"], "p_key": CFG["device_key"], "p": msg}).encode()
-    req = urllib.request.Request(RPC, data=body, method="POST",
-                                 headers={"apikey": CFG["anon_key"], "Content-Type": "application/json"})
+def db_call(name, args):
+    """One database function call (ingest, claim_command, finish_command) -> its result."""
+    if API and PC_TOKEN:
+        body = json.dumps({"device": CFG["device_id"], "name": CFG.get("device_name"), "args": args}).encode()
+        req = urllib.request.Request(f"{API}/api/pc/rpc/{name}", data=body, method="POST",
+                                     headers={"Authorization": f"Bearer {PC_TOKEN}", "Content-Type": "application/json"})
+    else:
+        body = json.dumps({"p_device": CFG["device_id"], "p_key": CFG["device_key"], **args}).encode()
+        req = urllib.request.Request(CFG["supabase_url"].rstrip("/") + f"/rest/v1/rpc/{name}", data=body, method="POST",
+                                     headers={"apikey": CFG["anon_key"], "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as r:
-        r.read()
+        txt = r.read()
+    return json.loads(txt) if txt and txt != b"null" else None
+
+
+def send(msg):
+    db_call("ingest", {"p": msg})
 
 
 def put(msg):
@@ -299,12 +314,7 @@ def tables_step(t):
 
 # ---------------------------------------------------------------- commands from the website
 def rpc(name, args):
-    body = json.dumps({"p_device": CFG["device_id"], "p_key": CFG["device_key"], **args}).encode()
-    req = urllib.request.Request(CFG["supabase_url"].rstrip("/") + f"/rest/v1/rpc/{name}", data=body, method="POST",
-                                 headers={"apikey": CFG["anon_key"], "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        txt = r.read()
-    return json.loads(txt) if txt and txt != b"null" else None
+    return db_call(name, args)
 
 
 def run_record(cmd):
