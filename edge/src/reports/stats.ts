@@ -210,6 +210,10 @@ export function tableDetail(ssIn: Dict[], t0: number, t1: number): [string, Reco
     food = food.map(([a, b]) => [a, Math.max(b, a + 30)]);   // a single sighting still means ~one sample of food
     const foodS = pySum(food.map(([a, b]) => b - a));
     // ---- per person: sitting span, meal time (seated while food was on the table), bites seen
+    // enrolled staff recognised by face: person number -> name (reports show the name instead of "Person N")
+    const staffNames = new Map<number, string>();
+    for (const s of ss) for (const p of (s.p ?? []) as Dict[]) if (p.nm && p.no != null) staffNames.set(p.no, String(p.nm));
+    const who = (no: number) => staffNames.get(no) ?? `Person ${pyStr(no)}`;
     type P = { no: number; st: number; en: number; sit: number; meal: number; open: boolean; eat: [number, number | null, number | null][] };
     const people: P[] = [];
     for (const [no, pts] of series) {
@@ -241,7 +245,7 @@ export function tableDetail(ssIn: Dict[], t0: number, t1: number): [string, Reco
       } else if (p.meal >= 60) conf = "Not visible from this camera angle";
       else conf = "–";
       const end = hm(p.en) + (p.open ? " or later*" : "");
-      rows.push(`| Person ${pyStr(p.no)} | ${hm(p.st)}–${end} | ${mins(p.sit)} | `
+      rows.push(`| ${who(p.no)} | ${hm(p.st)}–${end} | ${mins(p.sit)} | `
         + `${p.meal >= 30 ? mins(p.meal) : "no food seen"} | ${conf} |`);
     }
     const meals = numSort(people.filter((p) => p.meal >= 60).map((p) => p.meal / 60));
@@ -488,15 +492,18 @@ export function officeMap(): string {
 // ------------------------------------------------------------------ "Ask the AI": per person number (off by default)
 /** Minutes per Person number per room, by activity (only used when ASK_PER_PERSON=1). */
 export function personTable(samples: Dict[]): Dict[] {
-  const t = new Map<string, { room: string; no: number; c: Counter<string> }>();
+  const t = new Map<string, { room: string; no: number; nm?: string; c: Counter<string> }>();
   for (const s of samples)
     for (const p of s.p)
-      if (pyBool(p.no)) getOr(t, JSON.stringify([s.room, p.no]), () => ({ room: s.room, no: p.no, c: new Counter<string>() }))
-        .c.add(p.cat, SAMPLE_S / 60);
+      if (pyBool(p.no)) {
+        const e = getOr(t, JSON.stringify([s.room, p.no]), () => ({ room: s.room, no: p.no, nm: undefined as string | undefined, c: new Counter<string>() }));
+        if (p.nm) e.nm = p.nm;
+        e.c.add(p.cat, SAMPLE_S / 60);
+      }
   return [...t.values()].sort((a, b) => cmp(a.room, b.room) || cmp(a.no, b.no))
     .filter(({ c }) => c.total() >= 3)
-    .map(({ room, no, c }) => ({
-      room, person: `Person ${pyStr(no)}`, minutes_seen: pyRound(c.total(), 1),
+    .map(({ room, no, nm, c }) => ({
+      room, person: nm ?? `Person ${pyStr(no)}`, minutes_seen: pyRound(c.total(), 1),
       ...fromEntries(c.mostCommon().map(([k, v]) => [k, pyRound(v, 1)])),
     }));
 }

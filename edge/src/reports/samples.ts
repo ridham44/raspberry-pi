@@ -76,7 +76,7 @@ export async function takeSample(): Promise<Dict[]> {
       n: pyInt(pyOr(d.in_cabin, people.length)),
       p: people.map((p) => {
         const k = kitchenTask(p);
-        return { no: p.person_no ?? null, post: pyOr(p.posture, "?"), cat: category(p), talk: pyBool(p.talking), ...(k ? { kt: k } : {}) };
+        return { no: p.person_no ?? null, ...(p.name ? { nm: p.name } : {}), post: pyOr(p.posture, "?"), cat: category(p), talk: pyBool(p.talking), ...(k ? { kt: k } : {}) };
       }),
       obj: pyOr((pyOr(d.objects, {}) as Dict).current, {}),
       ...(pyBool(tb) ? { tbl: tb } : {}),

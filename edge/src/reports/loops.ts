@@ -251,7 +251,7 @@ export async function watchOnce() {
         t: fmt(now, "%H:%M:%S"), cam: key, fps: c.fps ?? null, in_view: c.in_cabin ?? null,
         camera_error: c.camera_error ?? null,
         people: (pyOr(c.people, []) as Dict[]).map((p) => ({
-          id: p.id ?? null, no: p.person_no ?? null, post: p.posture ?? null,
+          id: p.id ?? null, no: p.person_no ?? null, name: p.name ?? null, post: p.posture ?? null,
           talking: p.talking ?? null, doing: p.doing ?? null, near: p.near ?? null,
         })),
         objects: (pyOr(c.objects, {}) as Dict).current ?? null,
