@@ -35,7 +35,8 @@ export class PcController {
     const now = Date.now();
     if (now - (this.seen.get(data.id) ?? 0) > 20_000) {          // "online" = seen in the last 3 minutes
       this.seen.set(data.id, now);
-      void this.sb.admin.from("company_pcs").update({ last_seen: new Date(now).toISOString() }).eq("id", data.id);
+      // awaited: on Vercel the function may stop right after the response, which would drop a background update
+      await this.sb.admin.from("company_pcs").update({ last_seen: new Date(now).toISOString() }).eq("id", data.id);
     }
     return { pcId: data.id as string, pcName: data.name as string, companyId: data.company_id as string, company: company! };
   }

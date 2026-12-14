@@ -5,6 +5,7 @@ import { SESSION_COOKIE, verifySession } from "@/lib/auth";
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   if (pathname === "/admin/login") return NextResponse.next();          // the Admin portal's own sign-in page
+  if (pathname.startsWith("/api/pc/")) return NextResponse.next();       // office PCs sign in with their own PC token (checked by the API)
   const user = await verifySession(req.cookies.get(SESSION_COOKIE)?.value, process.env.AUTH_SECRET);
   if (user) return NextResponse.next();
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "login required" }, { status: 401 });
