@@ -46,6 +46,15 @@ backups/
 photos/
 linkdin/
 youtube/
+# social-media videos and images
+instagram/
+# ---- people's faces, camera pictures and local run state (never in git) ----
+pcedge/staff/
+pcedge/alerts_sent.json
+pcedge/*.pid
+pcedge/kaggle_eval/output*/
+pcedge/tools/eval_results.json
+tools/dbmigrate/live-schema.json
 
 # ---- os ----
 .DS_Store

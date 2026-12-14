@@ -1,22 +1,35 @@
 # NetraIQ
 
-Office camera analytics: people, tables, lunch and room-use reports, and a dashboard website.
+AI analytics for office CCTV. It watches the cameras a company already has and turns the video into reports:
+who is in which room, what they are doing, how busy a space is, lunch and table use, and alerts (a fall, fire,
+a stranger). People are shown as anonymous numbers in reports; enrolled staff (with their consent) are named.
+
+## How it fits together
+
+```
+ cameras (NVR)
+      │
+ office PC  ── edge/ (Node app: camera gateway, AI reports, alerts, tunnel, Wi-Fi)
+      │         cabin/ + pcedge/ (Python camera AI, one process per camera, settings per camera)
+      │  results
+ database ──── Supabase today; moving to the company's own PostgreSQL (tools/dbmigrate/)
+      │
+ api/  (NestJS: login, companies, live data, reports)     ◄── web/ (Next.js: dashboard, Admin portal)  ◄── browsers
+```
+
+Nothing calls anything else directly: the office PC writes to the database, and the website reads from it
+through the API. The live video comes straight from the office PC.
 
 | Folder | What it is | Runs on |
 |---|---|---|
-| `web/` | Dashboard website (**Next.js**) | company server |
-| `api/` | Website backend (**NestJS**): login, live data, reports, camera commands | company server |
-| `edge/` | Office PC app (**NestJS**): NVR gateway, AI reports, tunnel and Wi-Fi keepers. Start with `run` | office PC |
-| `cabin/`, `pcedge/` | Camera AI (Python, moving to Node next) and the office PC settings | office PC |
-| `obstudy/`, `finetune/`, `camera-app/` | Behaviour study, model training, old Raspberry Pi app | office PC / Pi |
-
-```
-office PC (cameras + AI)  ──►  Supabase  ◄──  api (NestJS)  ◄──  web (Next.js)  ◄──  browsers
-          └──────────── live video link (https://….trycloudflare.com) ──────────────────────┘
-```
-
-The server runs only `web/` and `api/`. They read everything from Supabase, and the live video comes straight from
-the office PC. **No cameras, Python or AI run on the server.**
+| `web/` | Website: dashboard, Live analysis, reports, notifications, staff, Account, Admin portal (`/admin`) | server or Vercel |
+| `api/` | Website backend (NestJS): login, companies and logins, data, reports | server or Vercel |
+| `edge/` | Office PC app (NestJS): camera gateway, AI reports, alerts, tunnel, Wi-Fi. Start with `run` | office PC |
+| `cabin/` | Camera AI (Python): people, posture, activity, faces, fall and fire detection | office PC |
+| `pcedge/` | The office PC's settings: one folder per camera (`slots/chNN`) | office PC |
+| `supabase/` | Database setup files, run in order (`schema.sql` ... `schema8_files.sql`) | database |
+| `tools/dbmigrate/` | Copies the database and files to the company's own PostgreSQL | any PC |
+| `obstudy/`, `finetune/` | Model export (used by `pcedge/setup_pc.py`) and model training | office PC |
 
 ---
 
@@ -57,7 +70,7 @@ and password from `.env.production`.
 
 ### 4. Updating to a new version
 
-When the project owner pushes changes to the `main` branch:
+When the project owner pushes changes to the `master` branch:
 
 ```bash
 cd netraiq
