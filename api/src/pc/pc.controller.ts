@@ -8,6 +8,10 @@ const DEVICE = /^[a-z0-9][a-z0-9_-]{2,40}$/;
 /** The only database functions an office PC may call. Each is scoped to one of the PC's own cameras. */
 const ALLOWED = new Set(["ingest", "claim_command", "finish_command", "refresh_online"]);
 
+const BUCKET = "ai-reports";
+/** A file name inside the company's own folder: letters, digits and . _ - / ( ) and spaces, no "..", not absolute. */
+const FILE = /^(?!\/)(?!.*\.\.)[\w .()/-]{1,200}$/;
+
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 /** Office PC -> database, through the website's API instead of with a database key on the PC.
@@ -48,6 +52,47 @@ export class PcController {
     const pc = await this.login(req);
     const { data } = await this.sb.admin.from("devices").select("id, name, last_seen").eq("company_id", pc.companyId).order("id");
     return { company: { slug: pc.company.slug, name: pc.company.name }, pc: pc.pcName, cameras: data ?? [] };
+  }
+
+  // POST /api/pc/storage {op: "put"|"get"|"list"|"delete", name?, prefix?, names?, ctype?, data?: base64}
+  // The PC's files (alert pictures, reports, staff photos) inside THIS company's own folder (Work24 keeps its
+  // original paths; every other company gets c/<slug>/). The PC cannot reach another company's files.
+  @Post("storage")
+  @HttpCode(200)
+  async storage(@Body() b: { op?: string; name?: string; prefix?: string; names?: string[]; ctype?: string; data?: string }, @Req() req: Request) {
+    const pc = await this.login(req);
+    const px = pc.company.slug === "work24" ? "" : `c/${pc.company.slug}/`;
+    const bucket = this.sb.admin.storage.from(BUCKET);
+    const ok = (n: unknown): n is string => typeof n === "string" && FILE.test(n);
+    switch (b?.op) {
+      case "put": {
+        if (!ok(b.name) || typeof b.data !== "string" || b.data.length > 12_000_000) fail("Bad file.", 400);
+        const { error } = await bucket.upload(px + b.name, Buffer.from(b.data, "base64"),
+          { contentType: String(b.ctype ?? "application/octet-stream").slice(0, 80), upsert: true, cacheControl: "0" });
+        if (error) fail(error.message);
+        return { ok: true };
+      }
+      case "get": {
+        if (!ok(b.name)) fail("Bad file name.", 400);
+        const { data, error } = await bucket.download(px + b.name);
+        if (error || !data) fail("not found", 404);
+        return { data: Buffer.from(await data.arrayBuffer()).toString("base64") };
+      }
+      case "list": {
+        const prefix = String(b.prefix ?? "").replace(/\/$/, "");
+        if (prefix && !ok(prefix)) fail("Bad folder name.", 400);
+        const { data, error } = await bucket.list(px + prefix, { limit: 100, sortBy: { column: "name", order: "asc" } });
+        if (error) fail(error.message);
+        return { files: (data ?? []).map((o) => ({ name: o.name })) };
+      }
+      case "delete": {
+        const names = Array.isArray(b.names) ? b.names : [];
+        if (names.length > 100 || !names.every(ok)) fail("Bad file names.", 400);
+        if (names.length) { const { error } = await bucket.remove(names.map((n) => px + n)); if (error) fail(error.message); }
+        return { ok: true };
+      }
+      default: fail("Unknown operation.", 400);
+    }
   }
 
   // POST /api/pc/rpc/<name> {device, name?, args} -> the same database function the PC used to call directly

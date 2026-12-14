@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { supabase, GATEWAY_DEVICE } from "@/lib/supabase";
+import { useCameras } from "@/lib/cameras";
 
 export type GwCam = {
   key: string; name: string; device: string; ai: boolean; can_ai: boolean;
@@ -10,22 +10,11 @@ export type GwState = { cams: GwCam[]; max_ai: number; mem_free_mb: number };
 
 /** The Pi's NVR gateway: its public address (from its heartbeat) and its camera / AI state, polled every 5 s. */
 export function useGateway() {
-  const [base, setBase] = useState<string | null>(null);
-  const [seen, setSeen] = useState(0);
+  const { gateway } = useCameras(20_000);
+  const base = gateway?.video_url ?? null;
+  const seen = gateway?.last_seen ? new Date(gateway.last_seen).getTime() : 0;
   const [state, setState] = useState<GwState | null>(null);
   const [error, setError] = useState(false);
-
-  useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.from("devices").select("video_url,last_seen").eq("id", GATEWAY_DEVICE).maybeSingle();
-      const d = data as { video_url: string | null; last_seen: string | null } | null;
-      setBase(d?.video_url ?? null);
-      setSeen(d?.last_seen ? new Date(d.last_seen).getTime() : 0);
-    };
-    load();
-    const t = setInterval(load, 20e3);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     if (!base) return;

@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePrefs } from "@/lib/prefs";
-import { supabase, CAMERAS, GATEWAY_DEVICE, MAX_AI } from "@/lib/supabase";
+import { useCameras, type CamInfo } from "@/lib/cameras";
 import PageHeader from "@/components/ui/PageHeader";
 import { MetaChip } from "@/components/StatusPill";
 import Button from "@/components/ui/Button";
@@ -33,8 +33,9 @@ function Snap({ src, alt }: { src: string | null; alt: string }) {
 export default function CamerasPage() {
   const { t: tr } = usePrefs();
   const toast = useToast();
-  const [base, setBase] = useState<string | null>(null);
-  const [gwSeen, setGwSeen] = useState<number>(0);
+  const { cameras: CAMERAS, gateway, maxAi: MAX_AI, refresh } = useCameras(5000);   // this company's cameras
+  const base = gateway?.video_url ?? null;
+  const gwSeen = gateway?.last_seen ? new Date(gateway.last_seen).getTime() : 0;
   const [gw, setGw] = useState<Gw | null>(null);
   const [gwErr, setGwErr] = useState(false);
   const [live, setLive] = useState<Record<string, Live>>({});
@@ -43,19 +44,6 @@ export default function CamerasPage() {
   const [applying, setApplying] = useState<{ cams: string[]; since: number } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
-
-  // gateway address (its tunnel URL, sent by the Pi in its heartbeat)
-  useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.from("devices").select("video_url,last_seen").eq("id", GATEWAY_DEVICE).maybeSingle();
-      const d = data as { video_url: string | null; last_seen: string | null } | null;
-      setBase(d?.video_url ?? null);
-      setGwSeen(d?.last_seen ? new Date(d.last_seen).getTime() : 0);
-    };
-    load();
-    const t = setInterval(load, 20e3);
-    return () => clearInterval(t);
-  }, []);
 
   // camera list + AI state from the gateway, and live numbers of the AI cameras
   const poll = useCallback(async () => {
@@ -66,12 +54,14 @@ export default function CamerasPage() {
         setGw(await r.json()); setGwErr(false);
       } catch { setGwErr(true); }
     }
-    const { data } = await supabase.from("live_cabin").select("device_id,in_cabin,objects_now,updated_at").in("device_id", CAMERAS.map((c) => c.id));
+    refresh();                                          // live numbers come with the camera list
+  }, [base, refresh]);
+  useEffect(() => {
     const m: Record<string, Live> = {};
-    for (const x of (data ?? []) as { device_id: string; in_cabin: number; objects_now: Record<string, number> | null; updated_at: string }[])
-      m[x.device_id] = { in_cabin: x.in_cabin, objects: Object.values(x.objects_now ?? {}).reduce((a, b) => a + b, 0), updated: new Date(x.updated_at).getTime() };
+    for (const c of CAMERAS)
+      if (c.live) m[c.id] = { in_cabin: c.live.in_cabin, objects: Object.values(c.live.objects_now ?? {}).reduce((a, b) => a + b, 0), updated: new Date(c.live.updated_at).getTime() };
     setLive(m);
-  }, [base]);
+  }, [CAMERAS]);
   // poll fast while cameras are being switched on, so they show up as soon as the Pi has them running
   const switching = applying !== null;
   useEffect(() => {
@@ -79,20 +69,6 @@ export default function CamerasPage() {
     const p = setInterval(poll, switching ? 1500 : 5000), s = setInterval(() => setTick((k) => k + 1), 5000), n = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(p); clearInterval(s); clearInterval(n); };
   }, [poll, switching]);
-
-  // live numbers pushed by Realtime the moment the Pi sends them (the 5 s poll above is the fallback)
-  useEffect(() => {
-    const ids = CAMERAS.map((c) => c.id);
-    const ch = supabase.channel("cameras-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "live_cabin", filter: `device_id=in.(${ids.join(",")})` }, (msg) => {
-        const x = msg.new as { device_id?: string; in_cabin: number; objects_now: Record<string, number> | null; updated_at: string };
-        if (!x?.device_id) return;
-        setLive((m) => ({ ...m, [x.device_id as string]: { in_cabin: x.in_cabin, updated: new Date(x.updated_at).getTime(),
-          objects: Object.values(x.objects_now ?? {}).reduce((a, b) => a + b, 0) } }));
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
-  }, []);
 
   const aiNow = useMemo(() => (gw?.cams ?? []).filter((c) => c.ai).map((c) => c.key), [gw]);
   const chosen = sel ?? aiNow;
@@ -201,7 +177,7 @@ export default function CamerasPage() {
   );
 }
 
-function Viewer({ cam, base, running, hasSnap, onClose }: { cam: (typeof CAMERAS)[number]; base: string | null; running: boolean; hasSnap: boolean; onClose: () => void }) {
+function Viewer({ cam, base, running, hasSnap, onClose }: { cam: CamInfo; base: string | null; running: boolean; hasSnap: boolean; onClose: () => void }) {
   const { t: tr } = usePrefs();
   const [mode, setMode] = useState<"ai" | "snap">(running ? "ai" : "snap");
   const [t, setT] = useState(0);

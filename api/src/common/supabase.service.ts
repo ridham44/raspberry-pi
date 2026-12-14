@@ -2,10 +2,10 @@ import { HttpException, Injectable } from "@nestjs/common";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { env } from "./config";
 
-/** Two Supabase clients: `anon` (read-only via row-level security) and `admin` (service-role key, server only). */
+/** The database client (service-role key, server only). The browser never talks to the database: every read goes
+ *  through this API, which filters by the logged-in user's company. */
 @Injectable()
 export class SupabaseService {
-  readonly anon: SupabaseClient = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false } });
   readonly admin: SupabaseClient = createClient(env.supabaseUrl, env.serviceKey, { auth: { persistSession: false } });
 }
 

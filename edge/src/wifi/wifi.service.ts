@@ -10,7 +10,16 @@ import * as path from "node:path";
 import { fileLog, sleep } from "../common/log";
 import { PC } from "../common/paths";
 
-const OFFICE = ["Raidlayer 3 ACT 500_5G", "Raidlayer 3 ACT 500", "Raidlayer 3 ACT 500_EXT"];   // best first (measured 9 Dec)
+const OFFICE_DEFAULT = ["Raidlayer 3 ACT 500_5G", "Raidlayer 3 ACT 500", "Raidlayer 3 ACT 500_EXT"];   // best first (measured 9 Dec)
+/** Office networks, best first: the list saved by the setup page (pcedge/wifi.json) or the built-in default. */
+function officeNetworks(): string[] {
+  try {
+    const l = JSON.parse(fs.readFileSync(path.join(process.env.PCEDGE_DIR || PC, "wifi.json"), "utf-8")).networks;
+    if (Array.isArray(l) && l.length && l.every((x) => typeof x === "string")) return l;
+  } catch { /* none saved */ }
+  return OFFICE_DEFAULT;
+}
+const OFFICE = officeNetworks();
 const CHECK_S = 20, FAILS_BEFORE_FIX = 3, RETRY_S = 180;
 const log = fileLog("wifi", path.join(PC, "wifi_keeper.log"));
 

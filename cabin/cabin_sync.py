@@ -376,7 +376,7 @@ def heartbeat(data):
 
 
 def main():
-    log.info("reading %s every %ss -> %s", CABIN_URL, POLL, CFG["supabase_url"])
+    log.info("reading %s every %ss -> %s", CABIN_URL, POLL, API or CFG.get("supabase_url"))
     put({"type": "reset", "source": "frame"})       # close visits/objects left open by a previous run
     if REID is not None:
         REID.close_all(time.time())

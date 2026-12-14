@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePrefs } from "@/lib/prefs";
 import { useEffect, useState } from "react";
-import { supabase, CAMERAS, GATEWAY_DEVICE } from "@/lib/supabase";
+import { useCameras } from "@/lib/cameras";
 import PageHeader from "@/components/ui/PageHeader";
 import { MetaChip } from "@/components/StatusPill";
 import Icon from "@/components/ui/Icon";
@@ -15,19 +15,14 @@ type Live = { device_id: string; in_cabin: number; objects_now: Record<string, n
 
 export default function LiveAnalysis() {
   const { t } = usePrefs();
-  const [dev, setDev] = useState<{ video_url: string | null; last_seen: string | null; source: string | null } | null>(null);
+  const { cameras: CAMERAS, gateway: dev } = useCameras(10_000);
   const [gw, setGw] = useState<Gw | null>(null);
   const [live, setLive] = useState<Record<string, Live>>({});
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.from("devices").select("video_url,last_seen,source").eq("id", GATEWAY_DEVICE).maybeSingle();
-      setDev(data as typeof dev);
-    };
-    load();
-    const a = setInterval(load, 10e3), b = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearInterval(a); clearInterval(b); };
+    const b = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(b);
   }, []);
 
   const online = !!dev?.last_seen && now - new Date(dev.last_seen).getTime() < 90e3;
@@ -41,11 +36,14 @@ export default function LiveAnalysis() {
         const r = await fetch(`${base}/api/cams`, { cache: "no-store" });
         if (r.ok) setGw(await r.json());
       } catch { /* tunnel briefly unreachable: keep the last state */ }
-      const { data } = await supabase.from("live_cabin").select("device_id,in_cabin,objects_now,people,updated_at")
-        .in("device_id", CAMERAS.map((c) => c.id));
-      const m: Record<string, Live> = {};
-      for (const x of (data ?? []) as Live[]) m[x.device_id] = x;
-      setLive(m);
+      try {
+        const r = await fetch("/api/cabin/all", { cache: "no-store" });
+        if (r.ok) {
+          const m: Record<string, Live> = {};
+          for (const x of ((await r.json()).rows ?? []) as Live[]) m[x.device_id] = x;
+          setLive(m);
+        }
+      } catch { /* keep the last numbers */ }
     };
     poll();
     const t = setInterval(poll, 3000);

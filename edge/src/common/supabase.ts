@@ -1,6 +1,6 @@
 // Supabase over plain HTTP (same calls as the Python services): Storage with the service key (AI reports bucket)
 // and the device RPCs (claim_command / finish_command / ingest) with a device key.
-import { ENV } from "./paths";
+import { ENV, nvrCfg } from "./paths";
 
 export const BUCKET = "ai-reports";
 
@@ -8,7 +8,43 @@ export class HttpError extends Error {
   constructor(public status: number, msg: string) { super(msg); }
 }
 
+/** api_url + pc_token from pcedge/nvr.yaml (re-read at most once a minute): when set, files go through the website's
+ *  API into this company's own folder and this PC needs no storage key. */
+let tokenCfg: { at: number; api: string; token: string } | null = null;
+function viaApi(): { api: string; token: string } | null {
+  if (!tokenCfg || Date.now() - tokenCfg.at > 60_000) {
+    let api = "", token = "";
+    try { const c = nvrCfg() as { api_url?: string; pc_token?: string }; api = (c.api_url ?? "").replace(/\/$/, ""); token = c.pc_token ?? ""; } catch { /* no config */ }
+    tokenCfg = { at: Date.now(), api, token };
+  }
+  return tokenCfg.api && tokenCfg.token ? tokenCfg : null;
+}
+
+/** The same storage calls as below, through POST {api_url}/api/pc/storage. */
+async function sbApi(a: { api: string; token: string }, method: string, p: string, body?: unknown, ctype = "application/json") {
+  let req: Record<string, unknown>;
+  const list = /^object\/list\//.test(p);
+  const name = p.startsWith(`object/${BUCKET}/`) ? p.slice(`object/${BUCKET}/`.length) : "";
+  if (list) req = { op: "list", prefix: (body as { prefix?: string })?.prefix ?? "" };
+  else if (method === "DELETE") req = { op: "delete", names: (body as { prefixes?: string[] })?.prefixes ?? [] };
+  else if (method === "POST" && name) req = { op: "put", name, ctype, data: (Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body))).toString("base64") };
+  else if (method === "GET" && name) req = { op: "get", name };
+  else throw new HttpError(400, `unsupported storage call ${method} ${p}`);
+  const r = await fetch(`${a.api}/api/pc/storage`, {
+    method: "POST", signal: AbortSignal.timeout(30_000),
+    headers: { Authorization: `Bearer ${a.token}`, "Content-Type": "application/json" }, body: JSON.stringify(req),
+  });
+  const txt = await r.text();
+  if (!r.ok) throw new HttpError(r.status, `HTTP ${r.status} ${txt.slice(0, 200)}`);
+  const j = txt ? JSON.parse(txt) : {};
+  if (req.op === "get") return Buffer.from(j.data ?? "", "base64");
+  if (req.op === "list") return Buffer.from(JSON.stringify(j.files ?? []));
+  return Buffer.alloc(0);
+}
+
 async function sb(method: string, p: string, body?: unknown, ctype = "application/json", extra: Record<string, string> = {}) {
+  const a = viaApi();
+  if (a) return sbApi(a, method, p, body, ctype);
   const key = ENV.SUPABASE_SERVICE_ROLE_KEY;
   const data = body === undefined ? undefined : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
   const r = await fetch(ENV.SUPABASE_URL.replace(/\/$/, "") + "/storage/v1/" + p, {

@@ -1,6 +1,7 @@
-// HTTPS GET with HTTP Digest (or Basic) login, for the NVR's snapshot.cgi (self-signed certificate).
+// HTTP(S) GET with HTTP Digest (or Basic) login, for the NVR's snapshot.cgi (self-signed certificate).
 // Python used urllib's HTTPDigestAuthHandler; Node has no built-in digest client, so this is a small one.
 import * as crypto from "node:crypto";
+import * as http from "node:http";
 import * as https from "node:https";
 
 const md5 = (s: string) => crypto.createHash("md5").update(s).digest("hex");
@@ -17,7 +18,8 @@ function parseChallenge(h: string): Challenge | null {
 
 function get(url: string, headers: Record<string, string>, timeoutMs: number) {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer }>((resolve, reject) => {
-    const req = https.get(url, { agent, headers, timeout: timeoutMs }, (res) => {
+    const plain = url.startsWith("http:");                           // some camera brands answer on plain HTTP
+    const req = (plain ? http : https).get(url, { agent: plain ? undefined : agent, headers, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
