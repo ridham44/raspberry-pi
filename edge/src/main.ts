@@ -3,6 +3,7 @@
 //   tunnel   cloudflared quick tunnel to the gateway, renewed when it dies
 //   wifi     stays on the office Wi-Fi that reaches the NVR
 //   reports  samples the AI cameras every 20 s, hourly / lunch / Conference AI reports, questions, schedule
+// Setup page: http://localhost:<port>/setup (this PC only). PCEDGE_DIR / NVR_CFG point the app at a copy of pcedge/ for tests.
 // EDGE_PARTS=gateway,tunnel,wifi,reports (default: all; notifications + staff sync run with the gateway). EDGE_PORT overrides the port. EDGE_READONLY=1 = test mode
 // (no commands, heartbeat, AI processes, tunnel, Wi-Fi changes or reports), safe next to the live system.
 import "reflect-metadata";
@@ -14,10 +15,12 @@ import { TunnelService } from "./tunnel/tunnel.service";
 import { WifiService } from "./wifi/wifi.service";
 import { loadReports } from "./reports/load";
 import { AlertsService } from "./alerts/alerts.service";
+import { SetupController } from "./setup/setup.controller";
+import { SetupService } from "./setup/setup.service";
 
 const PARTS = new Set((process.env.EDGE_PARTS || "gateway,tunnel,wifi,reports").split(",").map((s) => s.trim()));
 
-@Module({ controllers: [GatewayController], providers: [GatewayService, TunnelService, WifiService, AlertsService] })
+@Module({ controllers: [SetupController, GatewayController], providers: [GatewayService, TunnelService, WifiService, AlertsService, SetupService] })
 class EdgeModule {}
 
 async function bootstrap() {

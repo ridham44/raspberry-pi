@@ -33,6 +33,18 @@ through the API. The live video comes straight from the office PC.
 
 ---
 
+## Office PC setup page
+
+On the office PC open **http://localhost:8003/setup** (the edge port in `pcedge/nvr.yaml`). It only works from that PC itself.
+
+1. **Sign in**: paste the server address and the PC token from the Admin portal.
+2. **Wi-Fi**: add the office network (saved to `pcedge/wifi.json`).
+3. **Cameras**: pick the brand, enter IP / user / password; the camera is tested first and only saved if a picture arrives.
+
+Restart the PC app (`run stop`, then `run`) after any change.
+
+---
+
 ## Company server setup
 
 ### 1. What you need

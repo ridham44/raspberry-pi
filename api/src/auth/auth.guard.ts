@@ -15,7 +15,7 @@ export const AnyCompany = () => SetMetadata(ANY_COMPANY, true);
 /** The logged-in user's session in a controller: `me(@Me() s: Session)`. */
 export const Me = createParamDecorator((_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest<Request & { session?: Session }>()).session);
 
-/** Until data is filtered per company (step 4), camera data is Work24's: other companies only get their account. */
+/** The company of the built-in login (DASHBOARD_USER / DASHBOARD_PASSWORD from the server settings). */
 const DATA_COMPANY = "work24";
 
 type Status = { ok: boolean; mustChange: boolean; at: number };
@@ -48,9 +48,7 @@ export class AuthGuard implements CanActivate {
     if (meta<boolean>(ANY_COMPANY)) return true;
     // camera data: the Admin portal manages companies but never opens their footage or reports
     if (s.role === "superadmin") throw new HttpException({ error: "The Admin portal does not open camera data.", code: "admin_only" }, 403);
-    if (s.companySlug !== DATA_COMPANY)
-      throw new HttpException({ error: "Your company's cameras are not connected yet.", code: "not_connected" }, 403);
-    return true;
+    return true;                                // every data route then filters by the user's own company
   }
 
   /** Is this login still allowed, and must it change its password? Built-in logins never need to. */

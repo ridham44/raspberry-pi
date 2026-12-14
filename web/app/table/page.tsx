@@ -6,7 +6,7 @@ import type { UiKey } from "@/lib/i18n";
 // there in a circle; the table monitor (floor area) measures sitting, eating, tiffins/food, plus talking detection.
 // At 14:05 it writes the lunch report (13:00-14:00). The Conference room can be added back in LUNCH_CAMS + the schedule.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabase, GATEWAY_DEVICE } from "@/lib/supabase";
+import { useCameras } from "@/lib/cameras";
 import PageHeader from "@/components/ui/PageHeader";
 import { Card, CardHeader, CardBody } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -28,7 +28,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { weekday
 export default function LunchPage() {
   const { t: tr, lang } = usePrefs();
   const toast = useToast();
-  const [base, setBase] = useState<string | null>(null);
+  const { gateway } = useCameras(30_000);
+  const base = gateway?.video_url ?? null;
   const [ai, setAi] = useState<Record<string, boolean>>({});
   const [tick, setTick] = useState(0);
   const [list, setList] = useState<Meta[] | null>(null);
@@ -37,16 +38,7 @@ export default function LunchPage() {
   const [rep, setRep] = useState<Report | null>(null);
   const [asking, setAsking] = useState<null | "lunch" | "conference">(null);
 
-  // gateway address (tunnel) and which cameras run AI
-  useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.from("devices").select("video_url").eq("id", GATEWAY_DEVICE).maybeSingle();
-      setBase((data as { video_url: string | null } | null)?.video_url ?? null);
-    };
-    load();
-    const i = setInterval(load, 30000);
-    return () => clearInterval(i);
-  }, []);
+  // gateway address (tunnel) comes from useCameras above; which cameras run AI is read from it below
   useEffect(() => {
     if (!base) return;
     const load = () => fetch(`${base}/api/cams`, { cache: "no-store" }).then((r) => r.json())

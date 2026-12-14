@@ -1,27 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
-
-// Browser + server read-only client (public anon key; tables are read-only via RLS).
-export const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-);
-
-/** The site's cameras. Each one is its own device in Supabase (own live data and visits).
- *  `key` = the gateway's name for the camera (snapshots, AI selection); `id` = its Supabase device. */
-export const CAMERAS: { key: string; id: string; name: string; hint: string }[] = [
-  { key: "ch01", id: "nvr-ch01", name: "Staircase", hint: "NVR channel 1" },
-  { key: "ch02", id: "nvr-ch02", name: "Operation", hint: "NVR channel 2" },
-  { key: "ch03", id: "nvr-ch03", name: "Hall 2", hint: "NVR channel 3" },
-  { key: "ch04", id: "nvr-ch04", name: "Hall 1", hint: "NVR channel 4" },
-  { key: "ch05", id: "nvr-ch05", name: "Main entry", hint: "NVR channel 5" },
-  { key: "ch07", id: "nvr-ch07", name: "Conference", hint: "NVR channel 7" },
-  { key: "ch08", id: "nvr-ch08", name: "Development", hint: "NVR channel 8" },
-  { key: "ch09", id: "nvr-ch09", name: "Kitchen", hint: "NVR channel 9" },
-  { key: "ch10", id: "nvr-ch10", name: "Corridor", hint: "NVR channel 10" },
-  { key: "ch11", id: "nvr-ch11", name: "Development (view 2)", hint: "NVR channel 11 · second view of Development" },
-];
-/** The site's gateway: serves every camera's snapshot and runs the AI selection. */
-export const GATEWAY_DEVICE = "work24rspi-nvr";
+// Shared types for the website. The browser never talks to the database: every page reads through /api/*.
 export const MAX_AI = 4;
 export type Door = { name: string; in: number; out: number };
 export type Live = {

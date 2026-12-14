@@ -1,6 +1,4 @@
 # ---- secrets (never commit) ----
-**/.env
-**/.env.*
 !**/.env.example
 **/cloud.yaml
 **/camera.secret
@@ -69,3 +67,4 @@ finetune/*
 !finetune/kaggle/
 finetune/kaggle/*
 !finetune/kaggle/kernel/
+config.bat

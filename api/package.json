@@ -4,10 +4,10 @@
   "private": true,
   "description": "NetraIQ website backend (NestJS): login, live data, reports, camera commands",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/main.js",
-    "start:env": "node --env-file=../.env.production dist/main.js",
-    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/main.js"
+    "build": "node init && tsc -p tsconfig.build.json",
+    "start": "node init && node dist/main.js",
+    "start:env": "node init && node --env-file=../.env.production dist/main.js",
+    "dev": "node init && tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.6",

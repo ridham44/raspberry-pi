@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Req, Res } from "@nestjs/common"
 import type { Request, Response } from "express";
 import { env } from "../common/config";
 import { SupabaseService, fail } from "../common/supabase.service";
+import { CompanyService } from "../company/company.service";
 import { AnyCompany, Me, Public, forgetUser } from "./auth.guard";
 import { type Role, type Session, SESSION_COOKIE, createSession, safeEqual } from "./session";
 
@@ -18,7 +19,7 @@ type LoginRow = { user_id: string; username: string; role: Role; company_id: str
 
 @Controller()
 export class AuthController {
-  constructor(private readonly sb: SupabaseService) {}
+  constructor(private readonly sb: SupabaseService, private readonly co: CompanyService) {}
 
   // POST /api/login {"username", "password", "portal"?: "admin"} -> sets the session cookie. Checked in this order:
   //   SUPERADMIN_USER / SUPERADMIN_PASSWORD  -> the Admin portal (companies; no camera data)
@@ -70,8 +71,9 @@ export class AuthController {
       const { data } = await this.sb.admin.from("app_users").select("must_change_password").eq("id", s.userId).maybeSingle();
       mustChangePassword = !!data?.must_change_password;
     }
-    return { username: s.user, role: s.role, builtin: !s.userId, company, mustChangePassword,
-      connected: s.role !== "superadmin" && s.companySlug === "work24" };
+    // connected = the company's office PC has sent at least one camera
+    const connected = s.role !== "superadmin" && !!company && (await this.co.overview(s)).cameras.length > 0;
+    return { username: s.user, role: s.role, builtin: !s.userId, company, mustChangePassword, connected };
   }
 
   // POST /api/me/password {"current", "next"} -> changes the logged-in user's own password (also ends "must change")

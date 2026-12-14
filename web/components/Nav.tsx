@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { supabase, GATEWAY_DEVICE } from "@/lib/supabase";
+import { useCameras } from "@/lib/cameras";
 import { ago } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { useNotifications } from "@/lib/notifications";
@@ -31,17 +31,12 @@ const allLinks = groups.flatMap((g) => g.links);
 
 /** The site's analysis system (gateway on the customer PC): online when it sent a heartbeat in the last 90 s. */
 function useSystemStatus() {
-  const [last, setLast] = useState<number | null>(null);
+  const { gateway, ready } = useCameras(20_000);
+  const last = !ready ? null : gateway?.last_seen ? new Date(gateway.last_seen).getTime() : 0;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.from("devices").select("last_seen").eq("id", GATEWAY_DEVICE).maybeSingle();
-      const ls = (data as { last_seen: string | null } | null)?.last_seen;
-      setLast(ls ? new Date(ls).getTime() : 0);
-    };
-    load();
-    const r = setInterval(load, 20e3), t = setInterval(() => setNow(Date.now()), 5000);
-    return () => { clearInterval(r); clearInterval(t); };
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
   }, []);
   return { last, now, online: last !== null && last > 0 && now - last < 90e3 };
 }

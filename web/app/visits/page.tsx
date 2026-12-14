@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { supabase, CAMERAS, type Visit } from "@/lib/supabase";
+import type { Visit } from "@/lib/supabase";
+import { useCameras } from "@/lib/cameras";
 import { usePrefs } from "@/lib/prefs";
 import { dur, time } from "@/lib/format";
 import PageHeader from "@/components/ui/PageHeader";
@@ -19,20 +20,19 @@ export default function VisitsPage() {
   const [now, setNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  const { cameras: CAMERAS } = useCameras(60_000);
 
   useEffect(() => {
     const start = new Date(`${day}T00:00:00+05:30`).toISOString();
     const end = new Date(new Date(start).getTime() + 86400e3).toISOString();
     setLoading(true);
-    const ids = cam === "all" ? CAMERAS.map((c) => c.id) : [cam];
-    const load = () => supabase.from("visits").select("*").in("device_id", ids)
-      .gte("in_time", start).lt("in_time", end).order("in_time", { ascending: false }).limit(500)
-      .then(({ data }) => { setRows((data as Visit[]) ?? []); setLoading(false); });
+    const load = () => fetch(`/api/visits?camera=${encodeURIComponent(cam)}&limit=500&from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => { setRows((data as Visit[]) ?? []); setLoading(false); })
+      .catch(() => setLoading(false));
     load();
-    const ch = supabase.channel("visits-page").on("postgres_changes",
-      { event: "*", schema: "public", table: "visits" }, load).subscribe();
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => { supabase.removeChannel(ch); clearInterval(t); };
+    const t = setInterval(() => setNow(Date.now()), 1000), p = setInterval(load, 15_000);   // new visits show within 15 s
+    return () => { clearInterval(t); clearInterval(p); };
   }, [day, cam]);
 
   const done = rows.filter((r) => r.duration_s != null);

@@ -7,7 +7,7 @@ import { env } from "./common/config";
 
 /** The API app, ready to serve /api/... (used by main.ts on a server and by the website's Vercel function). */
 export async function createApp(): Promise<NestExpressApplication> {
-  const missing = Object.entries({ SUPABASE_URL: env.supabaseUrl, SUPABASE_ANON_KEY: env.anonKey,
+  const missing = Object.entries({ SUPABASE_URL: env.supabaseUrl,
     SUPABASE_SERVICE_ROLE_KEY: env.serviceKey, AUTH_SECRET: env.authSecret }).filter(([, v]) => !v).map(([k]) => k);
   if (missing.length) Logger.warn(`missing settings: ${missing.join(", ")} (see .env.example)`, "NetraIQ API");
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });

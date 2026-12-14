@@ -4,8 +4,8 @@
   "private": true,
   "description": "NetraIQ office PC (NestJS): NVR gateway, AI camera units, AI reports, tunnel and Wi-Fi keepers",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/main.js",
+    "build": "node init && tsc -p tsconfig.build.json",
+    "start": "node init && node dist/main.js",
     "cli": "node dist/cli/cli.js"
   },
   "dependencies": {
